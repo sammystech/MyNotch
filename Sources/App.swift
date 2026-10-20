@@ -133,6 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SystemEvents.shared.sync()                 // USB / Bluetooth / Wi-Fi / charger → notch
         NotificationMirror.shared.sync()           // other apps' notification banners → notch
         LockScreenMusic.shared.start()             // Now Playing card on the lock screen
+        HookInstaller.refreshInstalledScripts()    // keep Claude/Codex pop-up scripts current
 
         // Debug hook for screenshot verification (MYNOTCH_EXPAND=1 [MYNOTCH_TAB=…]).
         let env = ProcessInfo.processInfo.environment

@@ -10,6 +10,9 @@ struct SettingsPanel: View {
     @ObservedObject private var hudStatus = HUDStatus.shared
     private var hudTrusted: Bool { hudStatus.trusted }
 
+    @State private var hooksReady = HookInstaller.allInstalled
+    @State private var hookMessage: String?
+
     private var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
     }
@@ -72,6 +75,20 @@ struct SettingsPanel: View {
                         row("Claude Code Pop-ups", "sparkle", Color(red: 0.85, green: 0.47, blue: 0.34), $settings.claudePopups)
                         separator
                         row("Codex Pop-ups", "chevron.left.forwardslash.chevron.right", .indigo, $settings.codexPopups)
+                        if !hooksReady {
+                            HStack(spacing: 8) {
+                                Text(hookMessage ?? "One-time setup so Claude Code and Codex can pop up here when they finish.")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(.white.opacity(0.5))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 4)
+                                GlassPillButton(title: "Set Up") {
+                                    hookMessage = HookInstaller.install()
+                                    hooksReady = HookInstaller.allInstalled
+                                }
+                            }
+                            .padding(.leading, 30).padding(.bottom, 6)
+                        }
                         Text("Pop-ups from the notch when you plug something in, a Bluetooth device connects, Wi-Fi drops, or a conversation finishes.")
                             .font(.system(size: 10))
                             .foregroundColor(.white.opacity(0.45))
