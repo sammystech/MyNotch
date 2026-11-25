@@ -101,6 +101,12 @@ struct SettingsPanel: View {
                         row("Music in the Notch", "music.note", .pink, $settings.musicIsland)
                         separator
                         row("Music on Lock Screen", "lock.fill", .blue, $settings.lockScreenMusic)
+                        if settings.lockScreenMusic {
+                            separator
+                            row("Full-Screen Album Art on Lock Screen", "photo.fill", .purple, $settings.lockScreenFullArt)
+                        }
+                        separator
+                        row("Lyrics", "quote.bubble.fill", .indigo, $settings.lyrics)
                         separator
                         row("Vinyl Record", "record.circle", .gray, $settings.vinyl)
                         if settings.vinyl {

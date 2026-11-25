@@ -118,6 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if LyricsController.runDebugTestIfRequested() { return }   // MYNOTCH_LYRICSTEST: headless, quits
         NSApp.setActivationPolicy(.accessory)   // no Dock icon
         // Only one My Notch at a time. Two copies (say an old install and a
         // fresh build) stack two islands, and only one of them holds the
@@ -142,6 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SystemEvents.shared.sync()                 // USB / Bluetooth / Wi-Fi / charger → notch
         NotificationMirror.shared.sync()           // other apps' notification banners → notch
         LockScreenMusic.shared.start()             // Now Playing card on the lock screen
+        LyricsController.shared.sync()             // synced lyrics follow the playing track
         PortalReceiver.shared.sync()               // iPhone Portal → files land on the Mac
         HookInstaller.refreshInstalledScripts()    // keep Claude/Codex pop-up scripts current
 

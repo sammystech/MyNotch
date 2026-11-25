@@ -1011,11 +1011,13 @@ struct MusicPanel: View {
     @ObservedObject var controller: MusicController
     let turntable: Turntable
     @ObservedObject private var prefs = Prefs.shared
+    @ObservedObject private var lyrics = LyricsController.shared
 
     var body: some View {
         ZStack {
             backdrop
             if let np = controller.now {
+                let synced = lyrics.current(for: np)
                 HStack(spacing: 18) {
                     if prefs.vinyl {
                         VinylView(turntable: turntable, controller: controller, image: controller.artwork)
@@ -1023,8 +1025,10 @@ struct MusicPanel: View {
                         AlbumArtView(image: controller.artwork, playing: np.isPlaying, accent: controller.accent)
                     }
                     VStack(alignment: .leading, spacing: 0) {
-                        source(np)
-                            .padding(.bottom, 6)
+                        // With lyrics, the artist moves up into the source row
+                        // and the two lyric lines take the artist's place.
+                        source(np, artist: synced == nil ? nil : (np.artist.isEmpty ? np.album : np.artist))
+                            .padding(.bottom, synced == nil ? 6 : 4)
                         HStack(alignment: .center, spacing: 6) {
                             Text(np.title)
                                 .font(.system(size: 14, weight: .semibold))
@@ -1035,12 +1039,17 @@ struct MusicPanel: View {
                                 .opacity(np.isPlaying ? 1 : 0)
                                 .animation(.easeInOut(duration: 0.25), value: np.isPlaying)
                         }
-                        Text(np.artist.isEmpty ? np.album : np.artist)
-                            .font(.system(size: 11.5))
-                            .foregroundColor(.white.opacity(0.55))
-                            .lineLimit(1)
-                            .padding(.top, 2)
-                        Spacer(minLength: 4)
+                        if let synced {
+                            IslandLyrics(np: np, lyrics: synced)
+                                .padding(.top, 1)
+                        } else {
+                            Text(np.artist.isEmpty ? np.album : np.artist)
+                                .font(.system(size: 11.5))
+                                .foregroundColor(.white.opacity(0.55))
+                                .lineLimit(1)
+                                .padding(.top, 2)
+                        }
+                        Spacer(minLength: synced == nil ? 4 : 0)
                         progress(np)
                         controls(np)
                             .padding(.top, 4)
@@ -1103,12 +1112,13 @@ struct MusicPanel: View {
         }
     }
 
-    private func source(_ np: NowPlaying) -> some View {
+    private func source(_ np: NowPlaying, artist: String? = nil) -> some View {
         HStack(spacing: 4) {
             if let icon = SourceBadge.icon(for: np.app) {
                 Image(nsImage: icon).resizable().frame(width: 11, height: 11)
             }
-            Text(SourceBadge.label(for: np.app).uppercased())
+            Text((artist ?? SourceBadge.label(for: np.app)).uppercased())
+                .lineLimit(1)
                 .font(.system(size: 8.5, weight: .semibold))
                 .tracking(0.6)
                 .foregroundColor(.white.opacity(0.4))

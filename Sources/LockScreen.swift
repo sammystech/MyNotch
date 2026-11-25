@@ -68,13 +68,20 @@ final class LockScreenMusic {
     func show(onLockScreen: Bool) {
         guard Prefs.shared.lockScreenMusic || !onLockScreen,
               let screen = NSScreen.notch else { return }
-        let size = NSSize(width: 460, height: 560)
+        let size = NSSize(width: 460, height: 660)     // room for the lyric lines
         // Under the system clock, centred: the card's top sits about a third
         // of the way down, where iOS puts its Now Playing.
         let origin = NSPoint(x: screen.frame.midX - size.width / 2,
                              y: screen.frame.maxY - screen.frame.height * 0.33 - size.height)
         let w = window ?? makeWindow()
         w.setFrame(NSRect(origin: origin, size: size), display: false)
+        // Full-screen art goes in first so the card stacks on top of it.
+        // (The floating preview only gets it on request: it would cover the desktop.)
+        if Prefs.shared.lockScreenFullArt,
+           onLockScreen || ProcessInfo.processInfo.environment["MYNOTCH_LOCKFULLART"] == "1" {
+            let art = LockArtWindow.shared.present(on: screen)
+            if onLockScreen { _ = SkyLight.lift(art) }
+        }
         w.alphaValue = 0
         w.orderFrontRegardless()
         if onLockScreen { _ = SkyLight.lift(w) }
@@ -82,6 +89,7 @@ final class LockScreenMusic {
     }
 
     func hide() {
+        LockArtWindow.shared.dismiss()
         guard let w = window, w.isVisible else { return }
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.2; w.animator().alphaValue = 0 },
                                              completionHandler: { w.orderOut(nil) })
@@ -112,6 +120,7 @@ private final class FirstMouseHostingView<V: View>: NSHostingView<V> {
 
 struct LockScreenCard: View {
     @ObservedObject var controller: MusicController
+    @ObservedObject private var lyrics = LyricsController.shared
     @State private var big = ProcessInfo.processInfo.environment["MYNOTCH_LOCKBIG"] != "0"   // big cover by default, like iOS; MYNOTCH_LOCKBIG=0 starts compact
     @Namespace private var ns
 
@@ -146,6 +155,10 @@ struct LockScreenCard: View {
                     titles(np, centered: false)
                     Spacer(minLength: 0)
                 }
+            }
+            if let synced = lyrics.current(for: np) {
+                LockLyrics(np: np, lyrics: synced, big: big)
+                    .transition(.opacity)
             }
             LockProgress(np: np)
             controls(np)

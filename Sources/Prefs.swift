@@ -22,6 +22,10 @@ final class Prefs: ObservableObject {
     @Published var vinyl: Bool { didSet { set(vinyl, "prefVinyl") } }
     /// Receive things thrown from the iPhone Portal app.
     @Published var portal: Bool { didSet { set(portal, "prefPortal"); PortalReceiver.shared.sync() } }
+    /// Time-synced lyrics in the Music tab and on the lock screen.
+    @Published var lyrics: Bool { didSet { set(lyrics, "prefLyrics"); LyricsController.shared.sync() } }
+    /// Lock screen: the album art fills the whole screen behind the player.
+    @Published var lockScreenFullArt: Bool { didSet { set(lockScreenFullArt, "prefLockFullArt") } }
 
     private init() {
         let d = UserDefaults.standard
@@ -58,6 +62,8 @@ final class Prefs: ObservableObject {
             d.set(true, forKey: "prefAutoUpdate")
         }
         autoUpdate    = flag("prefAutoUpdate")
+        lyrics            = flag("prefLyrics")
+        lockScreenFullArt = d.bool(forKey: "prefLockFullArt")
     }
 
     private func set(_ v: Bool, _ key: String) { UserDefaults.standard.set(v, forKey: key) }
