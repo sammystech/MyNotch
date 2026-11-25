@@ -116,7 +116,7 @@ enum Loader {
 
     static func thumbnail(_ url: URL) async -> UIImage? {
         let req = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 600, height: 600),
-                                               scale: UIScreen.main.scale, representationTypes: .thumbnail)
+                                               scale: 3, representationTypes: .thumbnail)
         if let rep = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: req) {
             return rep.uiImage
         }

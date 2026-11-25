@@ -189,7 +189,7 @@ final class NotchController {
     private var lastInside = false
 
     // Dynamic-Island spring: smooth, with a hint of overshoot as it settles.
-    private static let anim = NotchMotion.morph
+    private static let anim = NotchMotion.open
 
     init() {
         NotchState.shared.notchSize = Self.detectNotch()

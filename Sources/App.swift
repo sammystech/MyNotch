@@ -119,6 +119,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)   // no Dock icon
+        // Only one My Notch at a time. Two copies (say an old install and a
+        // fresh build) stack two islands, and only one of them holds the
+        // Accessibility grant, so macOS's own volume pop-up comes back.
+        // The newest launch wins: quit any older copy.
+        let me = NSRunningApplication.current
+        for other in NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+            where other.processIdentifier != me.processIdentifier {
+            other.terminate()
+        }
         controller = NotchController()
         controller.show()
         if let spec = ProcessInfo.processInfo.environment["MYNOTCH_CLICKAT"] { controller.runDebugClicks(spec) }

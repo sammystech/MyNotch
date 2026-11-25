@@ -9,6 +9,10 @@ import AppKit
 enum NotchMotion {
     /// Open / close / resize morph of the black shape.
     static let morph = Animation.spring(response: 0.44, dampingFraction: 0.78)
+    /// The panel opening (hover onto files, click, drag-to-shelf). Measured
+    /// against Canopy at 60 fps: it springs out with ~6% overshoot and
+    /// settles in about half a second, a livelier pop than `morph`.
+    static let open = Animation.spring(response: 0.42, dampingFraction: 0.68)
     /// Closing back into the notch: no overshoot.
     static let collapse = Animation.spring(response: 0.38, dampingFraction: 0.9)
     /// Hover "peek" and other small nudges.

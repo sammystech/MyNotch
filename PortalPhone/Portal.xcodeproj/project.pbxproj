@@ -8,12 +8,14 @@
 
 /* Begin PBXBuildFile section */
 		6ABA5B1206D6E3A0250E6A2C /* PortalClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02C6CAC413FD9283419074EF /* PortalClient.swift */; };
+		A418CB77D3BAF8A6D0A86912 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 5CD7B4DE4AEE60EFD2E541A4 /* AppIcon.icon */; };
 		A64F93EEC3AD90176B520FE0 /* PortalItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B67EFC08DD6B97A181A1B377 /* PortalItem.swift */; };
 		D6995750BF56A37F36F9AECD /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90052BD8F910AF940B08A94F /* ContentView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		02C6CAC413FD9283419074EF /* PortalClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortalClient.swift; sourceTree = "<group>"; };
+		5CD7B4DE4AEE60EFD2E541A4 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		90052BD8F910AF940B08A94F /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A1A334AF9706F31C81931156 /* Portal.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Portal.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B67EFC08DD6B97A181A1B377 /* PortalItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortalItem.swift; sourceTree = "<group>"; };
@@ -35,6 +37,7 @@
 		2EA2C136383BFFD98AA9D8BC = {
 			isa = PBXGroup;
 			children = (
+				5CD7B4DE4AEE60EFD2E541A4 /* AppIcon.icon */,
 				139EAEAFF21565392363F717 /* Sources */,
 				47D5A51722E1CD9234679D11 /* Products */,
 			);
@@ -56,6 +59,7 @@
 			buildConfigurationList = 53041D96C549F941E0B8577E /* Build configuration list for PBXNativeTarget "Portal" */;
 			buildPhases = (
 				C783ADED9035F74B474B1091 /* Sources */,
+				F91A193E0240988AE246A133 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -102,6 +106,17 @@
 		};
 /* End PBXProject section */
 
+/* Begin PBXResourcesBuildPhase section */
+		F91A193E0240988AE246A133 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A418CB77D3BAF8A6D0A86912 /* AppIcon.icon in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		C783ADED9035F74B474B1091 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -122,11 +137,12 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = CH6CSBA54G;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Sources/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Portal;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Portal finds your Mac on this network so you can throw photos, files and text onto it.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -136,7 +152,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.sammittman.mynotch.portal;
+				PRODUCT_BUNDLE_IDENTIFIER = com.samuelmittman.MyNotchPortal;
 				PRODUCT_NAME = Portal;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
@@ -150,11 +166,12 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = CH6CSBA54G;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Sources/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Portal;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Portal finds your Mac on this network so you can throw photos, files and text onto it.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -164,7 +181,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.sammittman.mynotch.portal;
+				PRODUCT_BUNDLE_IDENTIFIER = com.samuelmittman.MyNotchPortal;
 				PRODUCT_NAME = Portal;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
