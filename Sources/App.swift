@@ -120,6 +120,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         if LyricsController.runDebugTestIfRequested() { return }   // MYNOTCH_LYRICSTEST: headless, quits
         NSApp.setActivationPolicy(.accessory)   // no Dock icon
+        // MYNOTCH_OUTPUTSTEST=1: print the audio output list and quit, before
+        // anything else runs (and before quitting other running copies).
+        if ProcessInfo.processInfo.environment["MYNOTCH_OUTPUTSTEST"] == "1" {
+            for d in AudioOutputs.list() {
+                print("OUTPUT id=\(d.id) default=\(d.isDefault) symbol=\(d.symbol) name=\(d.name)")
+            }
+            exit(0)
+        }
         // Headless checks, before anything touches TCC-guarded services.
         // MYNOTCH_WEATHERTEST=lat,lon (or a city name): fetch + parse once, print, quit.
         if let spec = ProcessInfo.processInfo.environment["MYNOTCH_WEATHERTEST"] {

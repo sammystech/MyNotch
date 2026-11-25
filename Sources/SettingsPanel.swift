@@ -20,10 +20,11 @@ struct SettingsPanel: View {
 
     var body: some View {
         ZStack {
-            Color.black
+            Theme.panelFill
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 10) {
                     header
+                    LookPicker()
 
                     card {
                         row("Open at Login", "power", .gray, $settings.launchAtLogin)
@@ -57,7 +58,7 @@ struct SettingsPanel: View {
                                  ? "Volume and brightness show in the notch. Turn off to use Apple's original popups."
                                  : "Using Apple's original volume and brightness popups.")
                                 .font(.system(size: 10))
-                                .foregroundColor(.white.opacity(0.45))
+                                .foregroundColor(.ink.opacity(0.45))
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.leading, 30).padding(.bottom, 6)
@@ -66,7 +67,7 @@ struct SettingsPanel: View {
                             HStack(spacing: 8) {
                                 Text("Needs Accessibility access to replace the macOS popups.")
                                     .font(.system(size: 10))
-                                    .foregroundColor(.white.opacity(0.5))
+                                    .foregroundColor(.ink.opacity(0.5))
                                     .fixedSize(horizontal: false, vertical: true)
                                 Spacer(minLength: 4)
                                 GlassPillButton(title: "Allow") {
@@ -98,7 +99,7 @@ struct SettingsPanel: View {
                             HStack(spacing: 8) {
                                 Text(hookMessage ?? "One-time setup so Claude Code and Codex can pop up here when they finish.")
                                     .font(.system(size: 10))
-                                    .foregroundColor(.white.opacity(0.5))
+                                    .foregroundColor(.ink.opacity(0.5))
                                     .fixedSize(horizontal: false, vertical: true)
                                 Spacer(minLength: 4)
                                 GlassPillButton(title: "Set Up") {
@@ -110,7 +111,7 @@ struct SettingsPanel: View {
                         }
                         Text("Pop-ups from the notch when you plug something in, a Bluetooth device connects, Wi-Fi drops, or a conversation finishes.")
                             .font(.system(size: 10))
-                            .foregroundColor(.white.opacity(0.45))
+                            .foregroundColor(.ink.opacity(0.45))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.leading, 30).padding(.bottom, 6)
                     }
@@ -141,7 +142,7 @@ struct SettingsPanel: View {
                             Text(shelf.items.isEmpty ? "Tray is empty"
                                  : "^[\(shelf.items.count) file](inflect: true) in the tray")
                                 .font(.system(size: 11.5))
-                                .foregroundColor(.white.opacity(0.9))
+                                .foregroundColor(.ink.opacity(0.9))
                             Spacer()
                             Button("Empty") { shelf.clear() }
                                 .buttonStyle(PressStyle(scale: 0.92))
@@ -161,18 +162,18 @@ struct SettingsPanel: View {
                                 tile("number", .gray)
                                 Text(portal.connectedName.map { "Connected: \($0)" } ?? "Pairing code")
                                     .font(.system(size: 11.5))
-                                    .foregroundColor(.white.opacity(0.9))
+                                    .foregroundColor(.ink.opacity(0.9))
                                 Spacer()
                                 Text(portal.pairCode)
                                     .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                                    .foregroundColor(.white.opacity(0.75))
+                                    .foregroundColor(.ink.opacity(0.75))
                             }
                             .padding(.vertical, 6)
                             ForEach(portal.pairedNames.sorted(by: { $0.value < $1.value }), id: \.key) { id, name in
                                 separator
                                 HStack(spacing: 10) {
                                     tile("checkmark", .green)
-                                    Text(name).font(.system(size: 11.5)).foregroundColor(.white.opacity(0.9))
+                                    Text(name).font(.system(size: 11.5)).foregroundColor(.ink.opacity(0.9))
                                     Spacer()
                                     Button("Forget") { portal.forget(id) }
                                         .buttonStyle(PressStyle(scale: 0.92))
@@ -197,7 +198,7 @@ struct SettingsPanel: View {
                         .simultaneousGesture(TapGesture().onEnded { Haptics.confirm() })
                     }
                     .font(.system(size: 10.5, weight: .medium))
-                    .foregroundColor(.white.opacity(0.4))
+                    .foregroundColor(.ink.opacity(0.4))
                     .padding(.horizontal, 6)
                     .padding(.top, 2)
                     .padding(.bottom, 4)
@@ -219,7 +220,7 @@ struct SettingsPanel: View {
                     .font(.system(size: 13, weight: .semibold))
                 Text("Version \(version)")
                     .font(.system(size: 10))
-                    .foregroundColor(.white.opacity(0.45))
+                    .foregroundColor(.ink.opacity(0.45))
             }
             Spacer()
             GlassPillButton(title: "Check for Updates", symbol: "arrow.down.circle.fill") {
@@ -238,7 +239,7 @@ struct SettingsPanel: View {
 
     // Hairline that starts after the icon tile, like iOS.
     private var separator: some View {
-        Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5)
+        Rectangle().fill(Color.ink.opacity(0.08)).frame(height: 0.5)
             .padding(.leading, 30)
     }
 
@@ -259,7 +260,7 @@ struct SettingsPanel: View {
             tile(symbol, color)
             Text(title)
                 .font(.system(size: 11.5))
-                .foregroundColor(.white.opacity(0.92))
+                .foregroundColor(.ink.opacity(0.92))
             Spacer()
             Toggle("", isOn: value)
                 .toggleStyle(IslandSwitchStyle())

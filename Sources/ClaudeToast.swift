@@ -244,7 +244,7 @@ private struct ToastIcon: View {
             Image(systemName: parts[0])
                 .font(.system(size: 26, weight: .regular))
                 .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(parts.count > 1 ? Color(hex: parts[1]) : .white)
+                .foregroundStyle(parts.count > 1 ? Color(hex: parts[1]) : .ink)
                 .frame(width: 38, height: 38)
         } else if icon.hasPrefix("app:"), let img = Toasts.appIcon(String(icon.dropFirst(4))) {
             // The app's own icon already has its shape and depth.
@@ -332,13 +332,13 @@ private struct ToastRowView: View {
             VStack(alignment: .leading, spacing: 1.5) {
                 Text(toast.title)
                     .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundColor(.white)
+                    .foregroundColor(.ink)
                     .lineLimit(1)
                     .modifier(Rise(delay: 0.12, go: go.fired))
                 if !toast.subtitle.isEmpty {
                     Text(toast.subtitle)
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(.white.opacity(toast.tall ? 0.72 : 0.55))
+                        .foregroundColor(.ink.opacity(toast.tall ? 0.72 : 0.55))
                         .lineLimit(toast.tall ? 2 : 1)
                         .truncationMode(.middle)
                         .modifier(Rise(delay: 0.2, go: go.fired))
@@ -453,7 +453,7 @@ private struct DeviceCardView: View {
                 if toast.battery.isEmpty {
                     Text("Connected")
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(.white.opacity(0.55))
+                        .foregroundColor(.ink.opacity(0.55))
                 } else {
                     HStack(spacing: 9) {
                         ForEach(toast.battery, id: \.label) { BatteryChip(part: $0) }
@@ -463,7 +463,7 @@ private struct DeviceCardView: View {
             .modifier(Rise(delay: 0.1, go: go.fired))
             Spacer(minLength: 0)
         }
-        .foregroundColor(.white)
+        .foregroundColor(.ink)
         .padding(.horizontal, 16)
         .onAppear { DispatchQueue.main.async { go.fired = true } }
     }
@@ -475,7 +475,7 @@ private struct BatteryChip: View {
         HStack(spacing: 3) {
             Image(systemName: part.symbol)
                 .font(.system(size: 9.5, weight: .medium))
-                .foregroundColor(.white.opacity(0.7))
+                .foregroundColor(.ink.opacity(0.7))
             Text("\(part.percent)%")
                 .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                 .foregroundColor(part.percent <= 20 ? Color(red: 1, green: 0.35, blue: 0.3)

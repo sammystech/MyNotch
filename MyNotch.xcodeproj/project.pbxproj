@@ -18,7 +18,11 @@
 		35535336D05B9142A5429CDB /* Widgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F7091711C7CC0E98780CEAD /* Widgets.swift */; };
 		411BC69E73F3522CEA068EFD /* Prefs.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3723B2BF148CA7E57205EC3 /* Prefs.swift */; };
 		47656DE7CF375876C0E09E57 /* SystemEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98EBB597B2813631716CEB15 /* SystemEvents.swift */; };
+		4D2826131AD3FA447B067178 /* FocusMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E9765C5668DACF78875B952 /* FocusMonitor.swift */; };
+		568BFF0BF3B036879CAAF3FE /* Weather.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA8B0A15C03E02292245FF8C /* Weather.swift */; };
+		5F7756E3F3B144463E2806D5 /* Lyrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECEB98D95E51246AA3FA8049 /* Lyrics.swift */; };
 		65066F1281F1040A1557E49D /* HookInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A78E25C4D9F378B387BAEC /* HookInstaller.swift */; };
+		69273239CC64DEE85CB8A834 /* ScreenCorners.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9229E01BD24BCB0E72321B5 /* ScreenCorners.swift */; };
 		6D08C6C77880B3238360F0E1 /* MusicWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE7C8945D0CE0DA961E874EE /* MusicWidget.swift */; };
 		710D31E2DC7C20C8EA488273 /* NotchController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BEA2C3BB417FCBA3EBE753F /* NotchController.swift */; };
 		8771C8FD4C0333398CE6DC76 /* PortalOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A6285B9A29FDC28E5D68AE /* PortalOverlay.swift */; };
@@ -44,17 +48,21 @@
 		83BBB2F82164ACA2811E79F5 /* NotchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotchView.swift; sourceTree = "<group>"; };
 		88D055CC0AE34AAA44F46A8B /* ShelfWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfWidget.swift; sourceTree = "<group>"; };
 		8B0B33756828A585D9C136A0 /* PortalReceiver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortalReceiver.swift; sourceTree = "<group>"; };
+		8E9765C5668DACF78875B952 /* FocusMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusMonitor.swift; sourceTree = "<group>"; };
 		93CAF1A48555B0B1B456705B /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		98EBB597B2813631716CEB15 /* SystemEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemEvents.swift; sourceTree = "<group>"; };
 		A1A19BB4EA0D54439B9F2A6E /* ScratchAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScratchAudio.swift; sourceTree = "<group>"; };
 		B03FE4B1E584DFA490F78A04 /* MyNotch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MyNotch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		BA8B0A15C03E02292245FF8C /* Weather.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Weather.swift; sourceTree = "<group>"; };
 		C0A6285B9A29FDC28E5D68AE /* PortalOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortalOverlay.swift; sourceTree = "<group>"; };
 		D4A78E25C4D9F378B387BAEC /* HookInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HookInstaller.swift; sourceTree = "<group>"; };
 		D8A6D7130156024F15903587 /* NotificationMirror.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationMirror.swift; sourceTree = "<group>"; };
 		E3723B2BF148CA7E57205EC3 /* Prefs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prefs.swift; sourceTree = "<group>"; };
+		ECEB98D95E51246AA3FA8049 /* Lyrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Lyrics.swift; sourceTree = "<group>"; };
 		EE7C8945D0CE0DA961E874EE /* MusicWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicWidget.swift; sourceTree = "<group>"; };
 		F65CBD1D9BF4DB46EBDA0BC3 /* GlassStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassStyle.swift; sourceTree = "<group>"; };
 		F6B4A2A2FF2EA91DD75C2ADF /* CalendarWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarWidget.swift; sourceTree = "<group>"; };
+		F9229E01BD24BCB0E72321B5 /* ScreenCorners.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenCorners.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -65,9 +73,11 @@
 				F6B4A2A2FF2EA91DD75C2ADF /* CalendarWidget.swift */,
 				0E17211D8825DBFF2CF17195 /* CameraWidget.swift */,
 				62AD59E7F3242444F77D0EF5 /* ClaudeToast.swift */,
+				8E9765C5668DACF78875B952 /* FocusMonitor.swift */,
 				F65CBD1D9BF4DB46EBDA0BC3 /* GlassStyle.swift */,
 				D4A78E25C4D9F378B387BAEC /* HookInstaller.swift */,
 				565AA3079592C5D78D456608 /* LockScreen.swift */,
+				ECEB98D95E51246AA3FA8049 /* Lyrics.swift */,
 				EE7C8945D0CE0DA961E874EE /* MusicWidget.swift */,
 				0BEA2C3BB417FCBA3EBE753F /* NotchController.swift */,
 				83BBB2F82164ACA2811E79F5 /* NotchView.swift */,
@@ -76,11 +86,13 @@
 				8B0B33756828A585D9C136A0 /* PortalReceiver.swift */,
 				E3723B2BF148CA7E57205EC3 /* Prefs.swift */,
 				A1A19BB4EA0D54439B9F2A6E /* ScratchAudio.swift */,
+				F9229E01BD24BCB0E72321B5 /* ScreenCorners.swift */,
 				055075331B022D9653FB7FD5 /* SettingsPanel.swift */,
 				88D055CC0AE34AAA44F46A8B /* ShelfWidget.swift */,
 				98EBB597B2813631716CEB15 /* SystemEvents.swift */,
 				1DA413C6571AACBA173308B2 /* SystemHUD.swift */,
 				03A62F0C72611AED22D9BCF5 /* Updater.swift */,
+				BA8B0A15C03E02292245FF8C /* Weather.swift */,
 				2F7091711C7CC0E98780CEAD /* Widgets.swift */,
 			);
 			path = Sources;
@@ -178,9 +190,11 @@
 				9D7CF1EAAC411977B2D8B9AD /* CalendarWidget.swift in Sources */,
 				26280CD0B4441C281F0C21A2 /* CameraWidget.swift in Sources */,
 				04C4F91C3BC22728D2FE22DE /* ClaudeToast.swift in Sources */,
+				4D2826131AD3FA447B067178 /* FocusMonitor.swift in Sources */,
 				2DD2574F9B2ED8C35891964F /* GlassStyle.swift in Sources */,
 				65066F1281F1040A1557E49D /* HookInstaller.swift in Sources */,
 				EB4ECB5946F9993A2528F03E /* LockScreen.swift in Sources */,
+				5F7756E3F3B144463E2806D5 /* Lyrics.swift in Sources */,
 				6D08C6C77880B3238360F0E1 /* MusicWidget.swift in Sources */,
 				710D31E2DC7C20C8EA488273 /* NotchController.swift in Sources */,
 				123319DD0504B97B9F610AC9 /* NotchView.swift in Sources */,
@@ -189,11 +203,13 @@
 				146E5DB249DEA129ED6560C3 /* PortalReceiver.swift in Sources */,
 				411BC69E73F3522CEA068EFD /* Prefs.swift in Sources */,
 				0A3EC74A0506C495D6F2F20B /* ScratchAudio.swift in Sources */,
+				69273239CC64DEE85CB8A834 /* ScreenCorners.swift in Sources */,
 				8D267EE579BA400B80985BA0 /* SettingsPanel.swift in Sources */,
 				9419AACFF82A2F5F7B849425 /* ShelfWidget.swift in Sources */,
 				47656DE7CF375876C0E09E57 /* SystemEvents.swift in Sources */,
 				BE45E47DB132B3AC4029B365 /* SystemHUD.swift in Sources */,
 				99D8585C4F0B7C35B1DB459B /* Updater.swift in Sources */,
+				568BFF0BF3B036879CAAF3FE /* Weather.swift in Sources */,
 				35535336D05B9142A5429CDB /* Widgets.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -159,7 +159,7 @@ struct ShelfPanel: View {
             TrayBox(controller: controller)
         }
         .padding(.vertical, 2)
-        .background(Color.black)
+        .background(Theme.panelFill)
     }
 }
 
@@ -173,10 +173,10 @@ private struct DropBox: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(shape.fill(Color.white.opacity(targeted ? 0.1 : (dragging ? 0.05 : 0.035))))
+            .background(shape.fill(Color.ink.opacity(targeted ? 0.1 : (dragging ? 0.05 : 0.035))))
             .overlay(
                 shape.strokeBorder(
-                    Color.white.opacity(targeted ? 0.55 : (dragging ? 0.22 : 0.12)),
+                    Color.ink.opacity(targeted ? 0.55 : (dragging ? 0.22 : 0.12)),
                     style: StrokeStyle(lineWidth: targeted ? 1.5 : 1,
                                        dash: (dashed && !targeted) ? [5, 4] : []))
             )
@@ -212,7 +212,7 @@ private struct AirDropBox: View {
                 .scaleEffect(targeted ? 1.1 : 1)
                 Text("AirDrop")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.white.opacity(targeted ? 1 : 0.75))
+                    .foregroundColor(.ink.opacity(targeted ? 1 : 0.75))
             }
             .modifier(DropBox(dragging: state.dragActive, targeted: targeted, dashed: true))
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -241,16 +241,16 @@ private struct TrayBox: View {
                 VStack(spacing: 8) {
                     Image(systemName: targeted ? "arrow.down.doc.fill" : "tray.fill")
                         .font(.system(size: 22, weight: .medium))
-                        .foregroundColor(.white.opacity(targeted ? 0.95 : 0.4))
+                        .foregroundColor(.ink.opacity(targeted ? 0.95 : 0.4))
                         .scaleEffect(targeted ? 1.12 : 1)
                         .offset(y: targeted ? 3 : 0)
                     Text(targeted ? "Drop to add" : "Files Tray")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.white.opacity(targeted ? 0.95 : 0.7))
+                        .foregroundColor(.ink.opacity(targeted ? 0.95 : 0.7))
                     if !targeted {
                         Text("Drag files here to keep them handy")
                             .font(.system(size: 9.5))
-                            .foregroundColor(.white.opacity(0.35))
+                            .foregroundColor(.ink.opacity(0.35))
                     }
                 }
                 .animation(NotchMotion.nudge, value: targeted)
@@ -275,7 +275,7 @@ private struct TrayBox: View {
                             .buttonStyle(PressStyle(scale: 0.92))
                     }
                     .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.4))
+                    .foregroundColor(.ink.opacity(0.4))
                     .padding(.horizontal, 12)
                     .padding(.bottom, 7)
                 }
@@ -336,7 +336,7 @@ private struct TrayFileView: View {
             }
             Text(item.name)
                 .font(.system(size: 9.5, weight: .medium))
-                .foregroundColor(.white.opacity(0.85))
+                .foregroundColor(.ink.opacity(0.85))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .truncationMode(.middle)
@@ -345,7 +345,7 @@ private struct TrayFileView: View {
         .frame(width: 76, height: Self.height)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.white.opacity(hover.on ? 0.08 : 0))
+                .fill(Color.ink.opacity(hover.on ? 0.08 : 0))
         )
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .onHover { h in

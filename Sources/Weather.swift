@@ -297,12 +297,12 @@ struct WeatherInline: View {
                         .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     Text("\(Weather.deg(s.high)) \(Weather.deg(s.low))")
                         .font(.system(size: 9.5, weight: .medium).monospacedDigit())
-                        .foregroundColor(.white.opacity(0.4))
+                        .foregroundColor(.ink.opacity(0.4))
                 }
             } else if weather.needsLocation {
                 Label("Set location", systemImage: "location.fill")
                     .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.5))
+                    .foregroundColor(.ink.opacity(0.5))
             }
         }
         .contentShape(Rectangle())
@@ -325,7 +325,7 @@ struct WeatherPage: View {
                                 Image(systemName: "location.fill").font(.system(size: 7))
                             }
                             .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.6))
+                            .foregroundColor(.ink.opacity(0.6))
                         }
                         .buttonStyle(PressStyle())
                         .help("Change location")
@@ -340,16 +340,16 @@ struct WeatherPage: View {
                             .font(.system(size: 11, weight: .medium))
                         Text("H \(Weather.deg(s.high))  L \(Weather.deg(s.low))")
                             .font(.system(size: 10, weight: .medium).monospacedDigit())
-                            .foregroundColor(.white.opacity(0.45))
+                            .foregroundColor(.ink.opacity(0.45))
                     }
                     .frame(width: 128, alignment: .leading)
-                    Rectangle().fill(Color.white.opacity(0.08)).frame(width: 0.5).padding(.vertical, 10)
+                    Rectangle().fill(Color.ink.opacity(0.08)).frame(width: 0.5).padding(.vertical, 10)
                     HStack(spacing: 0) {
                         ForEach(s.hours.prefix(5), id: \.self) { h in
                             VStack(spacing: 6) {
                                 Text(h.time.formatted(.dateTime.hour()))
                                     .font(.system(size: 9, weight: .semibold))
-                                    .foregroundColor(.white.opacity(0.45))
+                                    .foregroundColor(.ink.opacity(0.45))
                                 Image(systemName: Weather.symbol(h.code, day: h.isDay))
                                     .symbolRenderingMode(.multicolor)
                                     .font(.system(size: 14))
@@ -373,7 +373,7 @@ struct WeatherPage: View {
                     } else {
                         Text("Loading weather…")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.6))
+                            .foregroundColor(.ink.opacity(0.6))
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -383,7 +383,7 @@ struct WeatherPage: View {
             Button(action: onClose) {
                 Image(systemName: "calendar")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.4))
+                    .foregroundColor(.ink.opacity(0.4))
                     .frame(width: 22, height: 18)
                     .contentShape(Rectangle())
             }

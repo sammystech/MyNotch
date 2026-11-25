@@ -386,10 +386,10 @@ struct IslandLyrics: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(cur.map { $0.isEmpty ? "♪" : $0 } ?? " ")
                     .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundColor(.white.opacity(cur?.isEmpty == false ? 0.95 : 0.45))
+                    .foregroundColor(.ink.opacity(cur?.isEmpty == false ? 0.95 : 0.45))
                 Text(next.isEmpty ? " " : next)
                     .font(.system(size: 10))
-                    .foregroundColor(.white.opacity(0.34))
+                    .foregroundColor(.ink.opacity(0.34))
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)

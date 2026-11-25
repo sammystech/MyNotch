@@ -73,14 +73,34 @@ struct SwapModifier: ViewModifier {
 //   two-tone rim (bright top edge, faint lower edge) → soft drop shadow.
 extension View {
     func darkGlass<S: InsettableShape>(_ shape: S, intensity: CGFloat = 1) -> some View {
-        background(
+        modifier(DarkGlassModifier(shape: shape, intensity: intensity))
+    }
+
+    /// A barely-there dark card for grouping rows (iOS inset-grouped, but black).
+    func glassCard(radius: CGFloat = 14) -> some View {
+        modifier(GlassCardModifier(radius: radius))
+    }
+}
+
+// In the Light look the same layers flip: a faint grey body, a white sheen
+// and a soft dark rim, so chips still read as raised glass on white.
+struct DarkGlassModifier<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let intensity: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let light = scheme == .light
+        let hi: Color = light ? .black : .white     // tint + rim colour
+        let k = intensity * (light ? 0.6 : 1)
+        return content.background(
             ZStack {
-                shape.fill(Color.white.opacity(0.075 * intensity))
+                shape.fill(hi.opacity((light ? 0.05 : 0.075) * intensity))
                 shape.fill(
                     LinearGradient(
                         stops: [
-                            .init(color: .white.opacity(0.17 * intensity), location: 0),
-                            .init(color: .white.opacity(0.035 * intensity), location: 0.42),
+                            .init(color: .white.opacity((light ? 0.7 : 0.17) * intensity), location: 0),
+                            .init(color: .white.opacity((light ? 0.2 : 0.035) * intensity), location: 0.42),
                             .init(color: .clear, location: 0.7),
                             .init(color: .white.opacity(0.05 * intensity), location: 1),
                         ],
@@ -92,33 +112,42 @@ extension View {
         .overlay(
             shape.strokeBorder(
                 LinearGradient(
-                    stops: [
-                        .init(color: .white.opacity(0.42 * intensity), location: 0),
-                        .init(color: .white.opacity(0.09 * intensity), location: 0.45),
-                        .init(color: .white.opacity(0.04 * intensity), location: 0.75),
-                        .init(color: .white.opacity(0.14 * intensity), location: 1),
+                    stops: light ? [
+                        .init(color: hi.opacity(0.1 * k), location: 0),
+                        .init(color: hi.opacity(0.14 * k), location: 1),
+                    ] : [
+                        .init(color: hi.opacity(0.42 * k), location: 0),
+                        .init(color: hi.opacity(0.09 * k), location: 0.45),
+                        .init(color: hi.opacity(0.04 * k), location: 0.75),
+                        .init(color: hi.opacity(0.14 * k), location: 1),
                     ],
                     startPoint: .top, endPoint: .bottom
                 ),
                 lineWidth: 0.8
             )
         )
-        .shadow(color: .black.opacity(0.4 * intensity), radius: 6, x: 0, y: 3)
+        .shadow(color: .black.opacity((light ? 0.1 : 0.4) * intensity), radius: 6, x: 0, y: 3)
     }
+}
 
-    /// A barely-there dark card for grouping rows (iOS inset-grouped, but black).
-    func glassCard(radius: CGFloat = 14) -> some View {
+struct GlassCardModifier: ViewModifier {
+    let radius: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return background(
+        let light = scheme == .light
+        return content.background(
             ZStack {
-                shape.fill(Color.white.opacity(0.045))
+                shape.fill(light ? Color.white : Color.white.opacity(0.045))
                 shape.fill(LinearGradient(colors: [.white.opacity(0.04), .clear],
                                           startPoint: .top, endPoint: .center))
             }
         )
         .overlay(
             shape.strokeBorder(
-                LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.04)],
+                LinearGradient(colors: light ? [.black.opacity(0.07), .black.opacity(0.1)]
+                                             : [.white.opacity(0.16), .white.opacity(0.04)],
                                startPoint: .top, endPoint: .bottom),
                 lineWidth: 0.7)
         )
@@ -199,9 +228,9 @@ struct GlassPillButton: View {
                 if let symbol { Image(systemName: symbol).font(.system(size: 9.5, weight: .bold)) }
                 Text(title).font(.system(size: 10.5, weight: .semibold, design: .rounded))
             }
-            .foregroundColor(prominent ? .black : .white.opacity(0.92))
+            .foregroundColor(prominent ? .inkInverse : .ink.opacity(0.92))
             .padding(.horizontal, 11).padding(.vertical, 5.5)
-            .background(prominent ? Capsule().fill(Color.white) : nil)
+            .background(prominent ? Capsule().fill(Color.ink) : nil)
             .modifier(OptionalGlass(on: !prominent))
             .contentShape(Capsule())
         }
@@ -225,8 +254,8 @@ struct IslandSwitchStyle: ToggleStyle {
         let on = configuration.isOn
         return ZStack(alignment: on ? .trailing : .leading) {
             Capsule()
-                .fill(on ? Color(red: 0.2, green: 0.78, blue: 0.35) : Color.white.opacity(0.14))
-                .overlay(Capsule().strokeBorder(Color.white.opacity(on ? 0.12 : 0.08), lineWidth: 0.6))
+                .fill(on ? Color(red: 0.2, green: 0.78, blue: 0.35) : Color.ink.opacity(0.14))
+                .overlay(Capsule().strokeBorder(Color.ink.opacity(on ? 0.12 : 0.08), lineWidth: 0.6))
             Circle()
                 .fill(Color.white)
                 .shadow(color: .black.opacity(0.35), radius: 1.5, x: 0, y: 1)

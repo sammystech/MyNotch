@@ -32,6 +32,10 @@ final class Prefs: ObservableObject {
     @Published var weatherAltLayout: Bool { didSet { set(weatherAltLayout, "prefWeatherAlt") } }
     @Published var focusInNotch: Bool { didSet { set(focusInNotch, "prefFocusInNotch"); FocusMonitor.shared.sync() } }
     @Published var roundedCorners: Bool { didSet { set(roundedCorners, "prefRoundedCorners"); ScreenCorners.shared.sync() } }
+    /// Island look: "dark" (default), "light" or "glass". Theme.shared mirrors it.
+    @Published var look: String {
+        didSet { UserDefaults.standard.set(look, forKey: "prefLook"); Theme.shared.look = Look(rawValue: look) ?? .dark }
+    }
 
     private init() {
         let d = UserDefaults.standard
@@ -74,6 +78,7 @@ final class Prefs: ObservableObject {
         weatherAltLayout = d.bool(forKey: "prefWeatherAlt")   // compact by default
         focusInNotch     = flag("prefFocusInNotch")
         roundedCorners   = flag("prefRoundedCorners")
+        look          = Theme.shared.look.rawValue   // stored value, or MYNOTCH_LOOK (not saved)
     }
 
     private func set(_ v: Bool, _ key: String) { UserDefaults.standard.set(v, forKey: key) }
