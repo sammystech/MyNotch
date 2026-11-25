@@ -5,6 +5,7 @@ import SwiftUI
 struct SettingsPanel: View {
     @ObservedObject private var settings = Prefs.shared
     @ObservedObject private var shelf = ShelfController.shared
+    @ObservedObject private var portal = PortalReceiver.shared
 
     // Re-read when the tap comes up after access is granted.
     @ObservedObject private var hudStatus = HUDStatus.shared
@@ -126,6 +127,37 @@ struct SettingsPanel: View {
                                 .disabled(shelf.items.isEmpty)
                         }
                         .padding(.vertical, 6)
+                    }
+
+                    card {
+                        row("iPhone Portal", "iphone.radiowaves.left.and.right", .cyan, $settings.portal)
+                        if settings.portal {
+                            separator
+                            HStack(spacing: 10) {
+                                tile("number", .gray)
+                                Text(portal.connectedName.map { "Connected: \($0)" } ?? "Pairing code")
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(.white.opacity(0.9))
+                                Spacer()
+                                Text(portal.pairCode)
+                                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                    .foregroundColor(.white.opacity(0.75))
+                            }
+                            .padding(.vertical, 6)
+                            ForEach(portal.pairedNames.sorted(by: { $0.value < $1.value }), id: \.key) { id, name in
+                                separator
+                                HStack(spacing: 10) {
+                                    tile("checkmark", .green)
+                                    Text(name).font(.system(size: 11.5)).foregroundColor(.white.opacity(0.9))
+                                    Spacer()
+                                    Button("Forget") { portal.forget(id) }
+                                        .buttonStyle(PressStyle(scale: 0.92))
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(Color(red: 1, green: 0.42, blue: 0.4))
+                                }
+                                .padding(.vertical, 6)
+                            }
+                        }
                     }
 
                     HStack {

@@ -66,7 +66,7 @@ final class Toasts {
 
     func show(title: String, subtitle: String, icon: String = "claude",
               sound: String? = "Ping", open: String? = nil, badge: String? = "check",
-              tall: Bool = false, opensOnClick: Bool = false) {
+              tall: Bool = false, opensOnClick: Bool = false, hold: TimeInterval? = nil) {
         if Self.dbg { FileHandle.standardError.write("TOASTSHOW\n".data(using: .utf8)!) }
         let s = NotchState.shared
         // Default click target: Claude for the Claude icon, the app itself for app: icons.
@@ -82,7 +82,7 @@ final class Toasts {
         hideWork?.cancel()
         let w = DispatchWorkItem { self.dismiss() }
         hideWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + (tall ? tallHoldTime : holdTime), execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (hold ?? (tall ? tallHoldTime : holdTime)), execute: w)
     }
 
     // MARK: Headphones card

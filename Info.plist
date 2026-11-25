@@ -39,6 +39,10 @@
 	<string>MyNotch reads Music and Spotify to show what's playing in the notch.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>My Notch shows a pop-up in the notch when a Bluetooth device connects or disconnects.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_mynotchportal._tcp</string>
+	</array>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>My Notch shows today's events in the notch.</string>
 	<key>NSCalendarsUsageDescription</key>
@@ -47,5 +51,7 @@
 	<string>My Notch shows a live mirror of your camera in the notch.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>My Notch receives photos, files and your clipboard from the Portal app on your iPhone.</string>
 </dict>
 </plist>

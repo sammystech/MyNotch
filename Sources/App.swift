@@ -133,6 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SystemEvents.shared.sync()                 // USB / Bluetooth / Wi-Fi / charger → notch
         NotificationMirror.shared.sync()           // other apps' notification banners → notch
         LockScreenMusic.shared.start()             // Now Playing card on the lock screen
+        PortalReceiver.shared.sync()               // iPhone Portal → files land on the Mac
         HookInstaller.refreshInstalledScripts()    // keep Claude/Codex pop-up scripts current
 
         // Debug hook for screenshot verification (MYNOTCH_EXPAND=1 [MYNOTCH_TAB=…]).
