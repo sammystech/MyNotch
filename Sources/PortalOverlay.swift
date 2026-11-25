@@ -26,13 +26,13 @@ final class PortalOverlay: ObservableObject {
         let screenSize: CGSize
     }
 
-    @Published var flight: Flight?
-    @Published var thumb: NSImage?
+    /// Several can be in the air at once when the phone throws a stack.
+    @Published var flights: [Flight] = []
+    @Published var thumbs: [UUID: NSImage] = [:]
     @Published var glow: Double = 0
 
     private var panel: NSPanel?
     private var host: NSHostingView<PortalOverlayView>?
-    private var endWork: DispatchWorkItem?
     private var hideGlowWork: DispatchWorkItem?
 
     // Timeline (seconds)
@@ -72,12 +72,12 @@ final class PortalOverlay: ObservableObject {
     func showApproach(_ p: Double) {
         hideGlowWork?.cancel()
         if p > 0 {
-            if flight == nil { ensurePanel(on: Self.cursorScreen) }
+            if flights.isEmpty { ensurePanel(on: Self.cursorScreen) }
             glow = p
         } else {
             glow = 0
             let w = DispatchWorkItem { [weak self] in
-                guard let self, self.flight == nil, self.glow == 0 else { return }
+                guard let self, self.flights.isEmpty, self.glow == 0 else { return }
                 self.panel?.orderOut(nil)
             }
             hideGlowWork = w
@@ -88,21 +88,25 @@ final class PortalOverlay: ObservableObject {
     // MARK: Landing
 
     func land(_ a: PortalArrival) {
-        let screen = Self.cursorScreen
+        // While others are still out, keep using their screen.
+        let screen = flights.isEmpty ? Self.cursorScreen : (panel?.screen ?? Self.cursorScreen)
         ensurePanel(on: screen)
         let f = screen.frame
         let m = NSEvent.mouseLocation
         let size = f.size
-        // Land just under the cursor, kept well inside the screen.
-        var pt = CGPoint(x: m.x - f.minX, y: f.maxY - m.y + 40)
+        // Land just under the cursor, kept well inside the screen; items
+        // arriving while others are still out fan out to the side.
+        let fan = CGFloat(flights.count)
+        var pt = CGPoint(x: m.x - f.minX + fan * 46 * (flights.count % 2 == 0 ? 1 : -1),
+                         y: f.maxY - m.y + 40 + fan * 14)
         pt.x = min(max(pt.x, 200), size.width - 200)
         pt.y = min(max(pt.y, 220), size.height - 200)
         let notch = CGPoint(x: size.width / 2, y: NotchState.shared.notchSize.height / 2)
 
-        thumb = a.thumbnail
-        if a.thumbnail == nil, let url = a.url { loadThumb(url) }
         glow = 0
-        flight = Flight(arrival: a, start: Date(), land: pt, notch: notch, screenSize: size)
+        let fl = Flight(arrival: a, start: Date(), land: pt, notch: notch, screenSize: size)
+        if let t = a.thumbnail { thumbs[fl.id] = t } else if let url = a.url { loadThumb(url, for: fl.id) }
+        flights.append(fl)
 
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.flyEnd) {
             if Prefs.shared.haptics {
@@ -110,16 +114,15 @@ final class PortalOverlay: ObservableObject {
             }
             NSSound(named: "Pop")?.play()
         }
-        endWork?.cancel()
-        let w = DispatchWorkItem { [weak self] in self?.finish(a) }
-        endWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.total, execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.total) { [weak self] in
+            self?.finish(a, id: fl.id)
+        }
     }
 
-    private func finish(_ a: PortalArrival) {
-        flight = nil
-        thumb = nil
-        panel?.orderOut(nil)
+    private func finish(_ a: PortalArrival, id: UUID) {
+        flights.removeAll { $0.id == id }
+        thumbs[id] = nil
+        if flights.isEmpty && glow == 0 { panel?.orderOut(nil) }
         let from = PortalReceiver.shared.connectedName ?? "iPhone"
         if let url = a.url {
             ShelfController.shared.add([url])
@@ -131,13 +134,13 @@ final class PortalOverlay: ObservableObject {
         }
     }
 
-    private func loadThumb(_ url: URL) {
+    private func loadThumb(_ url: URL, for id: UUID) {
         let req = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 440, height: 440),
                                                scale: 2, representationTypes: .thumbnail)
         QLThumbnailGenerator.shared.generateBestRepresentation(for: req) { rep, _ in
             guard let img = rep?.nsImage else { return }
             DispatchQueue.main.async { [weak self] in
-                if self?.flight?.arrival.url == url { self?.thumb = img }
+                if self?.flights.contains(where: { $0.id == id }) == true { self?.thumbs[id] = img }
             }
         }
     }
@@ -170,12 +173,11 @@ struct PortalOverlayView: View {
         ZStack(alignment: .topLeading) {
             Color.clear
             EdgeGlow(p: model.glow)
-            if let f = model.flight {
+            ForEach(model.flights) { f in
                 TimelineView(.animation) { tl in
                     let t = tl.date.timeIntervalSince(f.start)
-                    FlightFrame(f: f, t: t, thumb: model.thumb)
+                    FlightFrame(f: f, t: t, thumb: model.thumbs[f.id])
                 }
-                .id(f.id)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -24,9 +24,12 @@ struct ContentView: View {
     @EnvironmentObject private var client: PortalClient
     @AppStorage("landingStyle") private var styleRaw = LandingStyle.rainbow.rawValue
     private var style: LandingStyle { LandingStyle(rawValue: styleRaw) ?? .rainbow }
+    // The share extension and Shortcuts read the style from the shared store.
 
-    @State private var item: PortalItem?
-    @State private var photoPick: PhotosPickerItem?
+    /// Everything picked, top card first. One flick sends the whole stack.
+    @State private var items: [PortalItem] = []
+    @State private var photoPicks: [PhotosPickerItem] = []
+    @State private var sentCount = 0
     @State private var showFiles = false
     @State private var loading = false
 
@@ -58,31 +61,52 @@ struct ContentView: View {
                 if landed { landedBadge.transition(.scale(scale: 0.6).combined(with: .opacity)) }
             }
         }
-        .photosPicker(isPresented: $showPhotos, selection: $photoPick, matching: .any(of: [.images, .videos]),
+        .photosPicker(isPresented: $showPhotos, selection: $photoPicks, maxSelectionCount: 50,
+                      selectionBehavior: .ordered, matching: .any(of: [.images, .videos]),
                       preferredItemEncoding: .current)
-        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item]) { result in
-            if case .success(let url) = result { load { await Loader.item(fromImported: url) } }
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result {
+                load { await withTaskGroup(of: (Int, PortalItem?).self) { g in
+                    for (i, u) in urls.enumerated() { g.addTask { (i, await Loader.item(fromImported: u)) } }
+                    var out: [(Int, PortalItem)] = []
+                    for await (i, it) in g { if let it { out.append((i, it)) } }
+                    return out.sorted { $0.0 < $1.0 }.map(\.1)
+                } }
+            }
         }
-        .onChange(of: photoPick) { _, pick in
-            guard let pick else { return }
-            photoPick = nil
-            load { await Loader.item(fromPhoto: pick) }
+        .onChange(of: photoPicks) { _, picks in
+            guard !picks.isEmpty else { return }
+            photoPicks = []
+            load { await withTaskGroup(of: (Int, PortalItem?).self) { g in
+                for (i, p) in picks.enumerated() { g.addTask { (i, await Loader.item(fromPhoto: p)) } }
+                var out: [(Int, PortalItem)] = []
+                for await (i, it) in g { if let it { out.append((i, it)) } }
+                return out.sorted { $0.0 < $1.0 }.map(\.1)
+            } }
         }
         .sheet(isPresented: pairingBinding) { pairSheet }
     }
 
     @State private var showPhotos = false
 
-    private func load(_ work: @escaping () async -> PortalItem?) {
+    /// Picked items join the stack (on top of anything already there).
+    private func load(_ work: @escaping () async -> [PortalItem]) {
         loading = true
         Task {
             let new = await work()
             loading = false
-            guard let new else { Haptic.error(); return }
-            if let old = item { Loader.cleanUp(old) }
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.72)) { item = new; drag = .zero; flying = false }
+            guard !new.isEmpty else { Haptic.error(); return }
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.72)) {
+                items = new + items; drag = .zero; flying = false
+            }
             Haptic.soft()
         }
+    }
+
+    private func clearStack() {
+        items.forEach(Loader.cleanUp)
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { items = []; drag = .zero }
+        Haptic.soft()
     }
 
     // MARK: Status
@@ -129,11 +153,21 @@ struct ContentView: View {
     @ViewBuilder
     private func stage(width: CGFloat) -> some View {
         ZStack {
-            if let item {
-                card(item, width: width)
-                    .id(item.id)
+            if let top = items.first {
+                // Up to two cards peek out behind the top one.
+                ForEach(Array(items.dropFirst().prefix(2).enumerated().reversed()), id: \.element.id) { i, it in
+                    CardView(item: it, progress: nil)
+                        .scaleEffect(1 - 0.05 * CGFloat(i + 1))
+                        .offset(y: 16 * CGFloat(i + 1))
+                        .rotationEffect(.degrees(i == 0 ? -2.5 : 3))
+                        .opacity(flying ? 0 : 0.9)
+                        .allowsHitTesting(false)
+                }
+                card(top, width: width)
+                    .id(top.id)
                     .transition(.asymmetric(insertion: .scale(scale: 0.85).combined(with: .opacity),
                                             removal: .opacity))
+                if items.count > 1 { stackBadge }
             } else if loading {
                 ProgressView().controlSize(.large).tint(.white)
             } else {
@@ -143,12 +177,36 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// "5 items" with a clear button, pinned above the stack.
+    private var stackBadge: some View {
+        VStack {
+            HStack(spacing: 8) {
+                Text(flying && client.sending ? "Sending \(min(sentCount + 1, items.count)) of \(items.count)"
+                                              : "\(items.count) items")
+                    .font(.system(size: 13, weight: .semibold))
+                    .contentTransition(.numericText())
+                if !flying {
+                    Button { clearStack() } label: {
+                        Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12).frame(height: 30)
+            .glassCapsule()
+            .offset(y: -18)
+            Spacer()
+        }
+        .allowsHitTesting(!flying)
+    }
+
     private var emptyStage: some View {
         VStack(spacing: 14) {
             Image(systemName: "arrow.left.to.line.compact")
                 .font(.system(size: 34, weight: .medium))
                 .foregroundStyle(.white.opacity(0.35))
-            Text("Pick something, then flick it left.")
+            Text("Pick photos or files, then flick left.")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(.white.opacity(0.55))
             Text("It lands on your Mac, right where you're looking.")
@@ -186,7 +244,7 @@ struct ContentView: View {
                         guard !flying else { return }
                         let thrown = v.predictedEndTranslation.width < -width * 0.6
                             || v.translation.width < -width * 0.38
-                        if thrown && client.isReady { fling(item, width: width) }
+                        if thrown && client.isReady { fling(width: width) }
                         else {
                             if thrown { nudgeStatus() }
                             client.approach(0)
@@ -196,26 +254,38 @@ struct ContentView: View {
             )
     }
 
-    private func fling(_ item: PortalItem, width: CGFloat) {
+    /// Sends the whole stack, one item after another; each lands on the Mac.
+    private func fling(width: CGFloat) {
         flying = true
+        sentCount = 0
         Haptic.rigid()
         client.approach(1)
         withAnimation(.easeIn(duration: 0.2)) {
             drag = CGSize(width: -width * 1.5, height: drag.height - 40)
         }
         Task {
-            let ok = await client.send(item, style: style.rawValue)
+            var ok = true
+            for it in items {
+                ok = await client.send(it, style: style.rawValue)
+                guard ok else { break }
+                Loader.cleanUp(it)
+                sentCount += 1
+                if sentCount < items.count { Haptic.soft() }
+            }
+            let sent = sentCount
             if ok {
                 Haptic.success()
-                Loader.cleanUp(item)
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { self.item = nil; landed = true }
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { items = []; landed = true }
                 drag = .zero                       // card is gone; clear the edge glow too
                 try? await Task.sleep(nanoseconds: 1_300_000_000)
                 withAnimation(.easeOut(duration: 0.3)) { landed = false }
             } else {
                 Haptic.error()
-                // Comes back from the left edge, so it's clear it didn't go.
-                withAnimation(.spring(response: 0.5, dampingFraction: 0.68)) { drag = .zero }
+                // Whatever already landed leaves the stack; the rest comes
+                // back from the left edge, so it's clear it didn't go.
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.68)) {
+                    items.removeFirst(min(sent, items.count)); drag = .zero
+                }
             }
             flying = false
         }
@@ -245,7 +315,7 @@ struct ContentView: View {
     private var landedBadge: some View {
         HStack(spacing: 10) {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 22)).foregroundStyle(.green)
-            Text("Landed on your Mac").font(.system(size: 17, weight: .semibold))
+            Text(sentCount > 1 ? "\(sentCount) landed on your Mac" : "Landed on your Mac").font(.system(size: 17, weight: .semibold))
         }
         .padding(.horizontal, 22).frame(height: 54)
         .glassCapsule()
@@ -261,6 +331,7 @@ struct ContentView: View {
                     Button {
                         Haptic.select()
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { styleRaw = s.rawValue }
+                        SharedStore.set("landingStyle", s.rawValue)
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: s.symbol).font(.system(size: 13, weight: .semibold))
@@ -288,9 +359,8 @@ struct ContentView: View {
             PasteButton(payloadType: String.self) { strings in
                 guard let s = strings.first, !s.isEmpty else { return }
                 Task { @MainActor in
-                    if let old = item { Loader.cleanUp(old) }
                     withAnimation(.spring(response: 0.45, dampingFraction: 0.72)) {
-                        item = PortalItem(kind: .text, name: "Clipboard", payload: .text(s))
+                        items.insert(PortalItem(kind: .text, name: "Clipboard", payload: .text(s)), at: 0)
                         drag = .zero; flying = false
                     }
                     Haptic.soft()
@@ -346,132 +416,3 @@ struct ContentView: View {
     }
 }
 
-// MARK: - Card
-
-private struct CardView: View {
-    let item: PortalItem
-    let progress: Double?
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                if let t = item.thumbnail {
-                    // Fill without letting the photo's own size widen the card.
-                    Color.clear.overlay(Image(uiImage: t).resizable().aspectRatio(contentMode: .fill))
-                } else {
-                    LinearGradient(colors: [Color(white: 0.16), Color(white: 0.08)], startPoint: .top, endPoint: .bottom)
-                    if case .text(let s) = item.payload {
-                        Text(s).font(.system(size: 18, weight: .medium)).foregroundStyle(.white.opacity(0.9))
-                            .lineLimit(9).padding(24)
-                    } else {
-                        Image(systemName: "doc.fill").font(.system(size: 64)).foregroundStyle(.white.opacity(0.8))
-                    }
-                }
-                if item.kind == .video {
-                    Image(systemName: "play.circle.fill").font(.system(size: 54))
-                        .foregroundStyle(.white.opacity(0.9)).shadow(radius: 8)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                    Text(item.subtitle).font(.system(size: 13)).foregroundStyle(.white.opacity(0.5))
-                }
-                Spacer()
-                Image(systemName: "arrow.left").font(.system(size: 15, weight: .bold)).opacity(0.45)
-            }
-            .padding(.horizontal, 16).frame(height: 60)
-            .background(Color(white: 0.09))
-        }
-        .overlay(alignment: .top) {
-            if let progress {
-                GeometryReader { g in
-                    Capsule().fill(.white).frame(width: g.size.width * progress, height: 3)
-                }
-                .frame(height: 3)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous)
-            .strokeBorder(LinearGradient(colors: [.white.opacity(0.3), .white.opacity(0.05)],
-                                         startPoint: .top, endPoint: .bottom), lineWidth: 1))
-        .shadow(color: .black.opacity(0.6), radius: 30, y: 18)
-        .padding(.horizontal, 18)
-    }
-}
-
-// MARK: - Code entry
-
-private struct CodeField: View {
-    @Binding var code: String
-    let onComplete: (String) -> Void
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        ZStack {
-            TextField("", text: $code)
-                .keyboardType(.numberPad)
-                .textContentType(.oneTimeCode)
-                .focused($focused)
-                .opacity(0.01)
-                .onChange(of: code) { _, v in
-                    let digits = String(v.filter(\.isNumber).prefix(4))
-                    if digits != v { code = digits }
-                    if digits.count == 4 { onComplete(digits) }
-                }
-            HStack(spacing: 12) {
-                ForEach(0..<4, id: \.self) { i in
-                    let ch = i < code.count ? String(code[code.index(code.startIndex, offsetBy: i)]) : ""
-                    Text(ch)
-                        .font(.system(size: 30, weight: .semibold, design: .rounded))
-                        .frame(width: 58, height: 68)
-                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(Color.white.opacity(0.08)))
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(i == code.count ? Color.white.opacity(0.6) : .white.opacity(0.1), lineWidth: 1.5))
-                }
-            }
-            .allowsHitTesting(false)
-        }
-        .onAppear { focused = true }
-        .onTapGesture { focused = true }
-    }
-}
-
-// MARK: - Glass + feedback
-
-extension View {
-    @ViewBuilder func glassCapsule() -> some View {
-        if #available(iOS 26.0, *) {
-            self.glassEffect(.regular, in: Capsule())
-        } else {
-            self.background(.ultraThinMaterial, in: Capsule())
-        }
-    }
-
-    @ViewBuilder func glassRounded(_ r: CGFloat) -> some View {
-        if #available(iOS 26.0, *) {
-            self.glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: r, style: .continuous))
-        } else {
-            self.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: r, style: .continuous))
-        }
-    }
-}
-
-struct PressScale: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
-    }
-}
-
-enum Haptic {
-    static func soft() { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
-    static func rigid() { UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.9) }
-    static func select() { UISelectionFeedbackGenerator().selectionChanged() }
-    static func success() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
-    static func error() { UINotificationFeedbackGenerator().notificationOccurred(.error) }
-}

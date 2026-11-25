@@ -33,16 +33,11 @@ final class PortalClient: ObservableObject {
     private var reconnectTask: Task<Void, Never>?
 
     private var preferredMac: String? {
-        get { UserDefaults.standard.string(forKey: "preferredMac") }
-        set { UserDefaults.standard.set(newValue, forKey: "preferredMac") }
+        get { SharedStore.get("preferredMac") }
+        set { SharedStore.set("preferredMac", newValue) }
     }
 
-    private var deviceID: String {
-        if let id = UserDefaults.standard.string(forKey: "deviceID") { return id }
-        let id = UUID().uuidString
-        UserDefaults.standard.set(id, forKey: "deviceID")
-        return id
-    }
+    private var deviceID: String { SharedStore.deviceID }
 
     var isReady: Bool { if case .ready = status { return true }; return false }
 
