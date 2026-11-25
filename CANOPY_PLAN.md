@@ -1,35 +1,38 @@
-# Canopy feature parity plan for MyNotch (2026-11-24)
+# Canopy feature parity for MyNotch
 
-Base: this worktree (`~/notch-nook-canopy`, main @ v1.7.4). Canopy 1.2.2 is installed at
-/Applications/Canopy.app. It is a compiled Swift binary, so there is no readable source. The
-findings below come from getcanopy.pro plus file and class names pulled out of the binary.
-Build original code only, and use none of Canopy's name, art or sounds.
+Source of truth for "every Canopy feature": getcanopy.pro (v1.2.2) plus the module names in
+/Applications/Canopy.app (compiled; no source). Every feature is our own code, with none of
+Canopy's name, art or sounds. MyNotch keeps everything it already has.
 
-## What MyNotch already has
-Hover peek/click open, music island + vinyl, calendar, mirror, file shelf (drag & drop,
-ShelfWidget.swift), lock-screen Now Playing, AirPods/charger pop-ups, system HUD, Claude toasts.
-Face unlock already exists separately as Mac ID (~/mac-id).
+## Already in MyNotch (keep)
+Hover peek / click open, music island + vinyl/jog + scratch audio, Apple Music-style tab, calendar,
+camera mirror, file shelf (drag in/out, AirDrop box), lock-screen Now Playing card, volume/brightness
+HUD replacement, AirPods/charger/USB/Wi-Fi pop-ups with battery, notifications in the notch,
+Claude/Codex pop-ups, auto-updater, haptics, settings panel.
 
-## Phase 1 (what the user asked for first)
-1. **Portal iPhone app** (new target, e.g. `~/notch-nook-canopy/PortalPhone`, xcodegen):
-   - Pick a photo or video (PhotosPicker, full quality), a file (fileImporter), or the clipboard.
-   - The item shows as a card. Flick it off the LEFT edge (DragGesture velocity) to send it.
-   - Find the Mac with NWBrowser on Bonjour `_mynotchportal._tcp`. The phone and Mac pair once
-     with a code shown on the Mac. Send a length-prefixed header (JSON) plus a byte stream.
-   - Pick a landing style in the app: Rainbow, Paper Plane, Volcano, and more.
-   - Info.plist: NSLocalNetworkUsageDescription, NSBonjourServices.
-2. **Mac receiver** (`Sources/Portal*.swift`): NWListener and a pairing store. Save to
-   ~/Downloads/Portal. Use a full-screen click-through overlay panel that plays the landing
-   animation at the cursor's screen. After landing, the item goes into the shelf, and
-   clipboard items go to NSPasteboard. Canopy's matching parts are CatchLink/Send/Wire/USB,
-   CatchGlowOverlay, CatchApproachView and CatchRippleView.
-3. **Animation parity:** measure Canopy's open and close and the peek timing (screen-record it
-   with frame timing), then tune the `NotchMotion` springs (GlassStyle.swift:9) to match. The
-   shelf should open while a drag hovers over the notch (Canopy has TrayDropView and a
-   "tray peek").
-
-## Phase 2: the rest of Canopy's features
-Time-synced lyrics (island line by line, lock screen word by word); full-screen lock-screen
-art; Liquid Glass/Light/Dark looks; per-app EQ (needs an audio tap); weather + Focus widgets;
-rounded bottom screen corners; real audio spectrum visualiser; AirPods volume; a first-run
-onboarding walkthrough.
+## Canopy features → status
+| Canopy feature | MyNotch status |
+|---|---|
+| Portal: iPhone app throws photos/videos/files/clipboard with a chosen landing animation | DONE (branch `portal`) |
+| File tray (drag and drop into the notch) | had it (shelf) |
+| Smooth island motion | DONE: open spring matched to Canopy at 60 fps |
+| Hides macOS volume/brightness HUD | had it; fixed the two-copies bug (newest launch wins) |
+| Haptics | had it |
+| Now Playing for every player (Apple Music, Spotify "and the rest") | TODO wave 2: MediaRemote via an Apple-signed helper (Canopy bundles mediaremote-adapter) |
+| Time-synced lyrics: line by line in the island, word by word on the lock screen | wave 1 (agent A) |
+| Lock screen player with album art full screen | wave 1 (agent A): full-screen art mode |
+| Weather at a glance (+ alternate weather layout) | wave 1 (agent B) |
+| Focus mode at a glance | wave 1 (agent B) |
+| Rounded bottom screen corners | wave 1 (agent B) |
+| Three looks: Liquid Glass, Light, Dark | wave 1 (agent C) |
+| Audio output picker (AirPods / HomePod / AirPlay) | wave 1 (agent C) |
+| Charging pop-up | had it |
+| AirPods battery + volume the moment they connect | had battery; volume level TODO wave 2 |
+| AirPods listening mode (noise control) changes | TODO wave 2 |
+| Real audio-reactive waveform visualizer | TODO wave 2 (needs audio capture permission) |
+| Per-app EQ | TODO wave 3 (CoreAudio process taps) |
+| Face ID unlock with liveness + auto-lock | TODO wave 3: hand off to Mac ID (Sammy's own Glance fork) |
+| Notchless Macs: builds its own island | TODO wave 2 (check current fallback) |
+| Animated (motion) album art from Apple Music | TODO wave 3 |
+| Lock-screen clock with depth cut-out + Liquid Glass clock | TODO wave 3 |
+| Guided first-run setup | TODO wave 2 |
