@@ -57,6 +57,18 @@ struct CardView: View {
     }
 }
 
+/// A card peeking out from behind the top one in a stack: just the shape.
+struct BackCard: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 30, style: .continuous)
+            .fill(Color(white: 0.13))
+            .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+            .shadow(color: .black.opacity(0.5), radius: 20, y: 12)
+            .padding(.horizontal, 18)
+    }
+}
+
 // MARK: - Code entry
 
 struct CodeField: View {

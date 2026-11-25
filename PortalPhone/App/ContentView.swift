@@ -156,7 +156,7 @@ struct ContentView: View {
             if let top = items.first {
                 // Up to two cards peek out behind the top one.
                 ForEach(Array(items.dropFirst().prefix(2).enumerated().reversed()), id: \.element.id) { i, it in
-                    CardView(item: it, progress: nil)
+                    BackCard()
                         .scaleEffect(1 - 0.05 * CGFloat(i + 1))
                         .offset(y: 16 * CGFloat(i + 1))
                         .rotationEffect(.degrees(i == 0 ? -2.5 : 3))

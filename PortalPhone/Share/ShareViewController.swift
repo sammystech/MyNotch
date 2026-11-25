@@ -114,7 +114,7 @@ private struct ShareView: View {
                         .transition(.scale.combined(with: .opacity))
                     } else if let top = items.first {
                         ForEach(Array(items.dropFirst().prefix(2).enumerated().reversed()), id: \.element.id) { i, it in
-                            CardView(item: it, progress: nil)
+                            BackCard()
                                 .scaleEffect(1 - 0.05 * CGFloat(i + 1))
                                 .offset(y: 14 * CGFloat(i + 1))
                                 .opacity(flying ? 0 : 0.9)
