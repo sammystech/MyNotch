@@ -70,13 +70,13 @@ struct CalendarPanel: View {
         HStack(alignment: .top, spacing: 12) {
             dateColumn
                 .frame(width: 112, alignment: .leading)
-            Rectangle().fill(Color.white.opacity(0.08)).frame(width: 0.5)
+            Rectangle().fill(Color.ink.opacity(0.08)).frame(width: 0.5)
                 .padding(.vertical, 6)
             agenda
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(Color.black)
+        .background(Theme.panelFill)
     }
 
     private var dateColumn: some View {
@@ -91,7 +91,7 @@ struct CalendarPanel: View {
                 .padding(.top, -2)
             Text(now.formatted(.dateTime.month(.wide).year()))
                 .font(.system(size: 10.5, weight: .medium))
-                .foregroundColor(.white.opacity(0.45))
+                .foregroundColor(.ink.opacity(0.45))
             Spacer(minLength: 6)
             weekStrip(now)
         }
@@ -107,10 +107,10 @@ struct CalendarPanel: View {
                 VStack(spacing: 3) {
                     Text(d.formatted(.dateTime.weekday(.narrow)))
                         .font(.system(size: 7.5, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.35))
+                        .foregroundColor(.ink.opacity(0.35))
                     Text(d.formatted(.dateTime.day()))
                         .font(.system(size: 9, weight: isToday ? .bold : .medium).monospacedDigit())
-                        .foregroundColor(isToday ? .white : .white.opacity(0.7))
+                        .foregroundColor(isToday ? .white : .ink.opacity(0.7))
                         .frame(width: 15, height: 15)
                         .background(Circle().fill(isToday ? red : .clear))
                 }
@@ -124,12 +124,12 @@ struct CalendarPanel: View {
             VStack(spacing: 9) {
                 Image(systemName: controller.denied ? "calendar.badge.exclamationmark" : "checkmark.circle")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.6))
+                    .foregroundColor(.ink.opacity(0.6))
                     .frame(width: 38, height: 38)
                     .darkGlass(Circle(), intensity: 0.7)
                 Text(controller.denied ? "Calendar access is off" : "No events today")
                     .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.7))
+                    .foregroundColor(.ink.opacity(0.7))
                 if controller.denied {
                     GlassPillButton(title: "Open Settings", symbol: "gearshape.fill") {
                         if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
@@ -139,7 +139,7 @@ struct CalendarPanel: View {
                 } else {
                     Text("Enjoy the free time")
                         .font(.system(size: 10))
-                        .foregroundColor(.white.opacity(0.35))
+                        .foregroundColor(.ink.opacity(0.35))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -149,12 +149,12 @@ struct CalendarPanel: View {
                     Text("TODAY")
                         .font(.system(size: 8.5, weight: .semibold))
                         .tracking(0.6)
-                        .foregroundColor(.white.opacity(0.4))
+                        .foregroundColor(.ink.opacity(0.4))
                     Spacer()
                     Button { controller.load() } label: {
                         Image(systemName: "arrow.clockwise")
                             .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(.white.opacity(0.35))
+                            .foregroundColor(.ink.opacity(0.35))
                             .frame(width: 18, height: 14)
                             .contentShape(Rectangle())
                     }
@@ -204,7 +204,7 @@ private struct EventRow: View {
                     }
                     Text(timeText)
                         .font(.system(size: 9.5).monospacedDigit())
-                        .foregroundColor(.white.opacity(0.5))
+                        .foregroundColor(.ink.opacity(0.5))
                 }
             }
             Spacer(minLength: 0)

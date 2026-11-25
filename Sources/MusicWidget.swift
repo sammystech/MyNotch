@@ -1030,14 +1030,16 @@ struct MusicPanel: View {
                                 .font(.system(size: 14, weight: .semibold))
                                 .lineLimit(1)
                             Spacer(minLength: 0)
-                            EQBars(playing: np.isPlaying, tint: controller.accent,
+                            // A white (monochrome-cover) accent vanishes on the Light look.
+                            EQBars(playing: np.isPlaying,
+                                   tint: Theme.shared.look == .light && controller.accent == .white ? Color(white: 0.15) : controller.accent,
                                    barCount: 4, maxHeight: 11, barWidth: 2)
                                 .opacity(np.isPlaying ? 1 : 0)
                                 .animation(.easeInOut(duration: 0.25), value: np.isPlaying)
                         }
                         Text(np.artist.isEmpty ? np.album : np.artist)
                             .font(.system(size: 11.5))
-                            .foregroundColor(.white.opacity(0.55))
+                            .foregroundColor(.ink.opacity(0.55))
                             .lineLimit(1)
                             .padding(.top, 2)
                         Spacer(minLength: 4)
@@ -1053,12 +1055,12 @@ struct MusicPanel: View {
                 VStack(spacing: 10) {
                     Image(systemName: "music.note")
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.7))
+                        .foregroundColor(.ink.opacity(0.7))
                         .frame(width: 42, height: 42)
                         .darkGlass(Circle(), intensity: 0.8)
                     Text("Not Playing")
                         .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.75))
+                        .foregroundColor(.ink.opacity(0.75))
                     GlassPillButton(title: "Open Music", symbol: "play.fill") {
                         if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Music") {
                             NSWorkspace.shared.openApplication(at: u, configuration: .init())
@@ -1067,7 +1069,10 @@ struct MusicPanel: View {
                 }
             }
         }
-        .background(Color.black)
+        .overlay(alignment: .topTrailing) {
+            AudioOutputPicker().padding(.top, 8).padding(.trailing, 8)
+        }
+        .background(Theme.panelFill)
     }
 
     // Faint cover wash + an album-coloured glow behind the record — the
@@ -1090,7 +1095,7 @@ struct MusicPanel: View {
                     RadialGradient(colors: [controller.accent.opacity(0.22), .clear],
                                    center: UnitPoint(x: 0.22, y: 0.5),
                                    startRadius: 10, endRadius: geo.size.width * 0.55)
-                    LinearGradient(colors: [.black.opacity(0.2), .black.opacity(0.7)],
+                    LinearGradient(colors: [Color.surface.opacity(0.2), Color.surface.opacity(0.7)],
                                    startPoint: .top, endPoint: .bottom)
                 }
             }
@@ -1111,7 +1116,7 @@ struct MusicPanel: View {
             Text(SourceBadge.label(for: np.app).uppercased())
                 .font(.system(size: 8.5, weight: .semibold))
                 .tracking(0.6)
-                .foregroundColor(.white.opacity(0.4))
+                .foregroundColor(.ink.opacity(0.4))
         }
     }
 
@@ -1128,8 +1133,8 @@ struct MusicPanel: View {
                     let w = geo.size.width
                     let h: CGFloat = active ? 8 : 5
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(active ? 0.24 : 0.17))
-                        Capsule().fill(Color.white.opacity(active ? 1 : 0.85))
+                        Capsule().fill(Color.ink.opacity(active ? 0.24 : 0.17))
+                        Capsule().fill(Color.ink.opacity(active ? 1 : 0.85))
                             .frame(width: max(h, w * CGFloat(frac)))
                     }
                     .frame(height: h)
@@ -1158,7 +1163,7 @@ struct MusicPanel: View {
                     Text(np.duration > 0 ? "-" + Self.mmss(max(0, np.duration - shownPos)) : "")
                 }
                 .font(.system(size: 9, weight: .semibold).monospacedDigit())
-                .foregroundColor(.white.opacity(active ? 0.8 : 0.42))
+                .foregroundColor(.ink.opacity(active ? 0.8 : 0.42))
             }
         }
         .frame(height: 28)
@@ -1179,7 +1184,7 @@ struct MusicPanel: View {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: .semibold))
                 .contentTransition(.symbolEffect(.replace))
-                .foregroundColor(.white)
+                .foregroundColor(.ink)
                 .frame(width: 38, height: 34)
                 .contentShape(Rectangle())
         }

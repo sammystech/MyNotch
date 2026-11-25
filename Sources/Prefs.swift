@@ -22,6 +22,10 @@ final class Prefs: ObservableObject {
     @Published var vinyl: Bool { didSet { set(vinyl, "prefVinyl") } }
     /// Receive things thrown from the iPhone Portal app.
     @Published var portal: Bool { didSet { set(portal, "prefPortal"); PortalReceiver.shared.sync() } }
+    /// Island look: "dark" (default), "light" or "glass". Theme.shared mirrors it.
+    @Published var look: String {
+        didSet { UserDefaults.standard.set(look, forKey: "prefLook"); Theme.shared.look = Look(rawValue: look) ?? .dark }
+    }
 
     private init() {
         let d = UserDefaults.standard
@@ -58,6 +62,7 @@ final class Prefs: ObservableObject {
             d.set(true, forKey: "prefAutoUpdate")
         }
         autoUpdate    = flag("prefAutoUpdate")
+        look          = Theme.shared.look.rawValue   // stored value, or MYNOTCH_LOOK (not saved)
     }
 
     private func set(_ v: Bool, _ key: String) { UserDefaults.standard.set(v, forKey: key) }

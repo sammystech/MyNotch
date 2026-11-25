@@ -59,6 +59,7 @@ struct NotchRootView: View {
     private let music = MusicController.shared
     @StateObject private var turntable = Turntable()
     @ObservedObject private var shelf = ShelfController.shared
+    @ObservedObject private var theme = Theme.shared
     @Namespace private var tabNS
 
     private static let shoulder: CGFloat = 12
@@ -69,7 +70,7 @@ struct NotchRootView: View {
             notch
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .foregroundColor(.white)
+        .foregroundColor(.ink)
         .onChange(of: state.expanded) { _, expanded in
             if expanded && state.selected == .mirror { camera.start() }
             if !expanded { camera.stop() }
@@ -112,7 +113,13 @@ struct NotchRootView: View {
         let shape = NotchShape(bottomRadius: radius, shoulder: flare)
 
         return ZStack(alignment: .top) {
-            shape.fill(Color.black)             // pure, fully opaque black
+            // Pure, fully opaque black: the collapsed island always merges
+            // with the hardware notch. Open, it blends into the chosen look.
+            shape.fill(Color.black)
+                .opacity(expanded && theme.look != .dark ? 0 : 1)
+            if expanded && theme.look != .dark {
+                ThemedPanelFill(shape: shape).transition(.opacity)
+            }
             // Mirror goes full-bleed: the camera fills the whole notch, edge
             // to edge (shoulders included), under the tabs and footer.
             if expanded && state.selected == .mirror {
@@ -123,6 +130,8 @@ struct NotchRootView: View {
             if expanded {
                 expandedPanel
                     .frame(width: state.openSize.width, height: state.openSize.height)
+                    .environment(\.colorScheme, theme.scheme)
+                    .id(theme.look)     // rebuild so static look colours refresh
                     .transition(.bloom)
             } else if state.hud == nil, let toast = state.toast {
                 ToastIslandContent(toast: toast, notchHeight: state.notchSize.height)
@@ -142,6 +151,7 @@ struct NotchRootView: View {
         }
         .frame(width: visible.width + flare * 2, height: visible.height)
         .clipShape(shape)
+        .environment(\.colorScheme, .dark)   // collapsed content sits on black
         // Two-layer shadow: a tight contact shadow plus a wide soft one, so
         // the panel floats like a real object instead of casting a smudge.
         .shadow(color: .black.opacity(expanded ? 0.45 : (state.peeking || state.hud != nil || state.toast != nil ? 0.3 : 0)),
@@ -195,8 +205,7 @@ struct NotchRootView: View {
                 ToastIslandContent(toast: toast, notchHeight: 0).row
                     .padding(.horizontal, 14)
                     .frame(width: 300, height: 50)
-                    .background(Capsule().fill(Color.black))
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7))
+                    .background(ThemedPill())
                     .shadow(color: .black.opacity(0.6), radius: 12, y: 4)
                     .padding(.bottom, 28)
                     .onTapGesture { Toasts.shared.clicked() }
@@ -207,8 +216,7 @@ struct NotchRootView: View {
                     .frame(width: 230, height: 34)
                     .contentShape(Capsule())
                     .onTapGesture { SystemHUD.shared.dismissQuickly() }
-                    .background(Capsule().fill(Color.black))
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7))
+                    .background(ThemedPill())
                     .shadow(color: .black.opacity(0.6), radius: 12, y: 4)
                     .padding(.bottom, 28)
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
@@ -230,7 +238,7 @@ struct NotchRootView: View {
                 Button { select(on ? .mirror : .settings) } label: {
                     Image(systemName: "gearshape.fill")
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(.white.opacity(on ? 0.95 : 0.34))
+                        .foregroundColor(.ink.opacity(on ? 0.95 : 0.34))
                         .rotationEffect(.degrees(on ? 90 : 0))
                         .frame(width: 26, height: 18)
                         .contentShape(Rectangle())
@@ -257,7 +265,7 @@ struct NotchRootView: View {
                 }
                 Image(systemName: active ? kind.activeSymbol : kind.symbol)
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.white.opacity(active ? 1 : 0.42))
+                    .foregroundColor(.ink.opacity(active ? 1 : 0.42))
             }
             .frame(width: 36, height: 24)
             .contentShape(Rectangle())
@@ -276,7 +284,7 @@ private struct Grabber: View {
 
     var body: some View {
         Capsule()
-            .fill(Color.white.opacity(pressing ? 0.5 : 0.22))
+            .fill(Color.ink.opacity(pressing ? 0.5 : 0.22))
             .frame(width: pressing ? 42 : 34, height: 4)
             .animation(NotchMotion.press, value: pressing)
             .frame(width: 90, height: 16)

@@ -119,6 +119,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)   // no Dock icon
+        // MYNOTCH_OUTPUTSTEST=1: print the audio output list and quit, before
+        // anything else runs (and before quitting other running copies).
+        if ProcessInfo.processInfo.environment["MYNOTCH_OUTPUTSTEST"] == "1" {
+            for d in AudioOutputs.list() {
+                print("OUTPUT id=\(d.id) default=\(d.isDefault) symbol=\(d.symbol) name=\(d.name)")
+            }
+            exit(0)
+        }
         // Only one My Notch at a time. Two copies (say an old install and a
         // fresh build) stack two islands, and only one of them holds the
         // Accessibility grant, so macOS's own volume pop-up comes back.

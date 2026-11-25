@@ -717,7 +717,7 @@ struct HUDIslandContent: View {
             Image(systemName: symbol, variableValue: hud.kind == .volume && !hud.muted ? hud.level : 1)
                 .font(.system(size: 15, weight: .medium))
                 .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.white.opacity(hud.muted ? 0.55 : 1))
+                .foregroundStyle(.ink.opacity(hud.muted ? 0.55 : 1))
                 .frame(width: 26, height: 22)
                 .contentTransition(.symbolEffect(.replace))
                 .padding(.leading, 10)
@@ -727,9 +727,9 @@ struct HUDIslandContent: View {
                 // visible bar is 6pt; the grab area is the full island height.
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.2))
+                        Capsule().fill(Color.ink.opacity(0.2))
                         Capsule()
-                            .fill(Color.white)
+                            .fill(Color.ink)
                             .frame(width: max(6, g.size.width * CGFloat(shown)))
                             .opacity(hud.muted ? 0 : 1)
                     }
@@ -746,7 +746,7 @@ struct HUDIslandContent: View {
                 // One line, always — "100" used to wrap onto two lines.
                 Text("\(Int(shown * 100 + 0.5))")
                     .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
-                    .foregroundColor(.white.opacity(0.85))
+                    .foregroundColor(.ink.opacity(0.85))
                     .lineLimit(1)
                     .fixedSize()
                     .frame(width: 26, alignment: .trailing)
