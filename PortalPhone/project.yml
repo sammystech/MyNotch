@@ -10,9 +10,8 @@ settings:
     DEVELOPMENT_TEAM: CH6CSBA54G
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.0"
-    TARGETED_DEVICE_FAMILY: "1"
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "2"
+    CURRENT_PROJECT_VERSION: "3"
 targets:
   Portal:
     type: application
@@ -30,6 +29,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: Portal
+        TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_BUNDLE_IDENTIFIER: com.samuelmittman.MyNotchPortal
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Portal
@@ -58,6 +58,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: PortalShare
+        TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_BUNDLE_IDENTIFIER: com.samuelmittman.MyNotchPortal.Share
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Send to Mac
