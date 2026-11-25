@@ -64,9 +64,19 @@ final class CalendarController: ObservableObject {
 // strip on the left; today's agenda on the right.
 struct CalendarPanel: View {
     @ObservedObject var controller: CalendarController
+    @ObservedObject private var prefs = Prefs.shared
+    @State private var showWeather = Prefs.shared.weather && Prefs.shared.weatherAltLayout
     private let red = Color(red: 1, green: 0.27, blue: 0.23)
 
     var body: some View {
+        if showWeather && prefs.weather {
+            WeatherPage { withAnimation(NotchMotion.tab) { showWeather = false } }
+        } else {
+            calendarBody
+        }
+    }
+
+    private var calendarBody: some View {
         HStack(alignment: .top, spacing: 12) {
             dateColumn
                 .frame(width: 112, alignment: .leading)
@@ -92,6 +102,13 @@ struct CalendarPanel: View {
             Text(now.formatted(.dateTime.month(.wide).year()))
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundColor(.white.opacity(0.45))
+            if prefs.weather {
+                WeatherInline()
+                    .padding(.top, 5)
+                    .onTapGesture { withAnimation(NotchMotion.tab) { showWeather = true } }
+                    .onAppear { Weather.shared.sync() }
+                    .help("Show weather")
+            }
             Spacer(minLength: 6)
             weekStrip(now)
         }

@@ -45,6 +45,10 @@
 	<string>My Notch shows today's events in the notch.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>My Notch shows a live mirror of your camera in the notch.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>My Notch shows the weather where you are.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>My Notch shows the weather where you are.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

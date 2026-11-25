@@ -20,6 +20,12 @@ final class Prefs: ObservableObject {
     @Published var lockScreenMusic: Bool { didSet { set(lockScreenMusic, "prefLockScreenMusic") } }
     /// Spinning record in the Music tab; off = Apple Music-style album art.
     @Published var vinyl: Bool { didSet { set(vinyl, "prefVinyl") } }
+    /// Today's weather in the Calendar tab.
+    @Published var weather: Bool { didSet { set(weather, "prefWeather"); Weather.shared.sync() } }
+    /// Calendar tab opens on the bigger weather page instead of the inline line.
+    @Published var weatherAltLayout: Bool { didSet { set(weatherAltLayout, "prefWeatherAlt") } }
+    @Published var focusInNotch: Bool { didSet { set(focusInNotch, "prefFocusInNotch"); FocusMonitor.shared.sync() } }
+    @Published var roundedCorners: Bool { didSet { set(roundedCorners, "prefRoundedCorners"); ScreenCorners.shared.sync() } }
 
     private init() {
         let d = UserDefaults.standard
@@ -55,6 +61,10 @@ final class Prefs: ObservableObject {
             d.set(true, forKey: "prefAutoUpdate")
         }
         autoUpdate    = flag("prefAutoUpdate")
+        weather          = flag("prefWeather")
+        weatherAltLayout = d.bool(forKey: "prefWeatherAlt")   // compact by default
+        focusInNotch     = flag("prefFocusInNotch")
+        roundedCorners   = flag("prefRoundedCorners")
     }
 
     private func set(_ v: Bool, _ key: String) { UserDefaults.standard.set(v, forKey: key) }

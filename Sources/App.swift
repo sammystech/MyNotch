@@ -119,6 +119,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)   // no Dock icon
+        // Headless checks, before anything touches TCC-guarded services.
+        // MYNOTCH_WEATHERTEST=lat,lon (or a city name): fetch + parse once, print, quit.
+        if let spec = ProcessInfo.processInfo.environment["MYNOTCH_WEATHERTEST"] {
+            func out(_ s: String) -> Never { FileHandle.standardError.write((s + "\n").data(using: .utf8)!); exit(0) }
+            let report: (WeatherSnapshot?) -> Void = { s in
+                guard let s else { out("WEATHER fetch/parse failed") }
+                out("WEATHER place=\(s.place) temp=\(Weather.deg(s.temp)) condition=\(Weather.condition(s.code)) symbol=\(Weather.symbol(s.code, day: s.isDay)) high=\(Weather.deg(s.high)) low=\(Weather.deg(s.low)) hourly=\(s.hours.count)")
+            }
+            let p = spec.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+            if p.count == 2 { Weather.forecast(lat: p[0], lon: p[1], place: "\(p[0]),\(p[1])", report) }
+            else {
+                Weather.geocode(spec) { hit in
+                    guard let (lat, lon, name) = hit else { out("WEATHER geocode failed for \(spec)") }
+                    Weather.forecast(lat: lat, lon: lon, place: name, report)
+                }
+            }
+            return
+        }
+        if ProcessInfo.processInfo.environment["MYNOTCH_FOCUSTEST"] == "1" {
+            let line: String
+            switch FocusMonitor.readDetailed() {
+            case .unreadable: line = "FOCUS unreadable"
+            case .none: line = "FOCUS none"
+            case .mode(let m): line = "FOCUS \(m.name) symbol=\(m.symbol) id=\(m.id)"
+            }
+            FileHandle.standardError.write((line + "\n").data(using: .utf8)!)
+            exit(0)
+        }
+        // MYNOTCH_CORNERSTEST=seconds: only the corner masks (forced on), then quit.
+        if let secs = Double(ProcessInfo.processInfo.environment["MYNOTCH_CORNERSTEST"] ?? "") {
+            ScreenCorners.shared.forceShow()
+            DispatchQueue.main.asyncAfter(deadline: .now() + secs) { exit(0) }
+            return
+        }
         controller = NotchController()
         controller.show()
         if let spec = ProcessInfo.processInfo.environment["MYNOTCH_CLICKAT"] { controller.runDebugClicks(spec) }
@@ -134,6 +168,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationMirror.shared.sync()           // other apps' notification banners → notch
         LockScreenMusic.shared.start()             // Now Playing card on the lock screen
         HookInstaller.refreshInstalledScripts()    // keep Claude/Codex pop-up scripts current
+        FocusMonitor.shared.sync()                 // active Focus -> symbol + pop-up
+        ScreenCorners.shared.sync()                // rounded bottom screen corners
 
         // Debug hook for screenshot verification (MYNOTCH_EXPAND=1 [MYNOTCH_TAB=…]).
         let env = ProcessInfo.processInfo.environment
