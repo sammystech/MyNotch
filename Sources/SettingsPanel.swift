@@ -32,6 +32,24 @@ struct SettingsPanel: View {
                     }
 
                     card {
+                        row("Weather", "cloud.sun.fill", .cyan, $settings.weather)
+                        if settings.weather {
+                            separator
+                            row("Big Weather Page", "rectangle.expand.vertical", .blue, $settings.weatherAltLayout)
+                        }
+                        separator
+                        row("Focus in Notch", "moon.fill", .indigo, $settings.focusInNotch)
+                        separator
+                        row("Rounded Screen Corners", "rectangle.roundedbottom", .gray, $settings.roundedCorners)
+                        Text("Focus is read from macOS's Focus files, which need Full Disk Access for My Notch (System Settings \u{203A} Privacy & Security). Without it the Focus symbol stays hidden.")
+                            .font(.system(size: 10))
+                            .foregroundColor(.white.opacity(0.45))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.leading, 30).padding(.bottom, 6)
+                    }
+
+                    card {
                         row("Volume & Brightness in Notch", "speaker.wave.2.fill", .purple, $settings.systemHUD)
                         // Make the choice obvious: notch pill vs Apple's original popup.
                         if !settings.systemHUD || hudTrusted {

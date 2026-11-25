@@ -238,6 +238,7 @@ struct NotchRootView: View {
                 .buttonStyle(PressStyle())
                 .help("Settings")
                 Spacer()
+                FocusBadge()
             }
         }
         .frame(height: 16)
