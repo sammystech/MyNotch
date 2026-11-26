@@ -39,7 +39,7 @@ enum Permission: String, CaseIterable, Identifiable {
         case .calendar:      return "Today's events"
         case .camera:        return "The mirror"
         case .location:      return "Weather where you are"
-        case .audio:         return "Bars that move with your sound. Nothing is recorded."
+        case .audio:         return "Powers the real visualizer. Nothing is saved."
         }
     }
     var symbol: String {
@@ -362,7 +362,7 @@ struct OnboardingView: View {
                 } else if step != .done {
                     Button("Back") { go(-1) }
                 } else {
-                    Color.clear
+                    Color.clear.frame(height: 1)
                 }
             }
             .buttonStyle(PressStyle(scale: 0.95))
@@ -447,8 +447,9 @@ private struct WelcomeStep: View {
                 .shadow(color: .black.opacity(0.3), radius: 6, y: 3)
             StepHeader(title: "Welcome to My Notch",
                        subtitle: "Your notch becomes a little island for music, your day and your files.")
+                .frame(maxWidth: 300)
             VStack(alignment: .leading, spacing: 14) {
-                feature("cursorarrow.rays", "Hover to peek", "Rest the pointer on the notch for a quick look.")
+                feature("cursorarrow.motionlines", "Hover to peek", "Rest the pointer on the notch for a quick look.")
                 feature("cursorarrow.click.2", "Click to open", "Music, calendar, mirror, files and settings.")
             }
             .padding(.top, 4)
@@ -475,7 +476,7 @@ private struct PermissionsStep: View {
     var body: some View {
         VStack(spacing: 16) {
             StepHeader(title: "Permissions",
-                       subtitle: "Allow only what you'll use. Change them any time in System Settings.")
+                       subtitle: "Allow only what you'll use. You can change these later.")
             VStack(spacing: 0) {
                 ForEach(Array(Permission.allCases.enumerated()), id: \.element) { i, p in
                     if i > 0 {
