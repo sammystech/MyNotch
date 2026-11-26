@@ -46,9 +46,15 @@ final class Prefs: ObservableObject {
     @Published var listeningModeAlerts: Bool { didSet { set(listeningModeAlerts, "prefListeningModeAlerts"); ListeningMode.shared.sync() } }
     /// Show Island On: "builtin" (default), "main" or "mouse" — see IslandScreen.
     @Published var islandScreen: String { didSet { UserDefaults.standard.set(islandScreen, forKey: "prefIslandScreen") } }
+    /// First-run setup window finished (or skipped). See Onboarding.
+    @Published var onboarded: Bool { didSet { set(onboarded, "prefOnboarded") } }
 
     private init() {
         let d = UserDefaults.standard
+        // Read before this init writes anything: a key any earlier launch left
+        // behind means an existing user, who is never forced through setup.
+        let existingUser = ["prefHaptics", "launchAtLogin", "autoUpdateForcedOn1", "askedAccessibility",
+                            "prefLook", "prefSystemHUD", "portalPaired"].contains { d.object(forKey: $0) != nil }
         // Default everything ON the first time it runs.
         func flag(_ key: String) -> Bool { d.object(forKey: key) == nil ? true : d.bool(forKey: key) }
         haptics       = flag("prefHaptics")
@@ -93,6 +99,8 @@ final class Prefs: ObservableObject {
         realVisualizer      = flag("prefRealVisualizer")
         listeningModeAlerts = flag("prefListeningModeAlerts")
         islandScreen        = d.string(forKey: "prefIslandScreen") ?? "builtin"
+        if d.object(forKey: "prefOnboarded") == nil { d.set(existingUser, forKey: "prefOnboarded") }
+        onboarded           = d.bool(forKey: "prefOnboarded")
     }
 
     private func set(_ v: Bool, _ key: String) { UserDefaults.standard.set(v, forKey: key) }
