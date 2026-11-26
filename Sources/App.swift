@@ -186,6 +186,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // MYNOTCH_ONBOARDRENDER=<dir>: setup window steps → PNGs, quit (before
         // the single-instance guard, so the installed copy keeps running).
         if Onboarding.renderIfRequested() { exit(0) }
+        // MYNOTCH_SETTINGSRENDER=<dir>: Settings window sections → PNGs, quit (same reason).
+        if SettingsWindowController.renderIfRequested() { exit(0) }
         // Only one My Notch at a time. Two copies (say an old install and a
         // fresh build) stack two islands, and only one of them holds the
         // Accessibility grant, so macOS's own volume pop-up comes back.
@@ -375,6 +377,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loginMenuItem = NSMenuItem(title: "Open at Login", action: #selector(toggleLoginItem), keyEquivalent: "")
         menu.addItem(loginMenuItem)
         menu.addItem(NSMenuItem(title: "Check for Updates\u{2026}", action: #selector(checkUpdates), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Settings\u{2026}", action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit My Notch", action: #selector(quit), keyEquivalent: "q"))
         menu.items.forEach { $0.target = self }
@@ -450,6 +453,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func checkUpdates() { Updater.shared.checkNow() }
+
+    @objc private func openSettings() { SettingsWindowController.shared.show() }
 
     @objc private func toggleHidden() { Prefs.shared.notchHidden.toggle() }
 
