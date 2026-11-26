@@ -18,7 +18,7 @@ Claude/Codex pop-ups, auto-updater, haptics, settings panel.
 | Smooth island motion | DONE: open spring matched to Canopy at 60 fps |
 | Hides macOS volume/brightness HUD | had it; fixed the two-copies bug (newest launch wins) |
 | Haptics | had it |
-| Now Playing for every player (Apple Music, Spotify "and the rest") | TODO wave 2: MediaRemote via an Apple-signed helper (open-source mediaremote-adapter) |
+| Now Playing for every player (Apple Music, Spotify "and the rest") | DONE (own helper via /usr/bin/perl; tested with Music) |
 | Time-synced lyrics: line by line in the island, word by word on the lock screen | DONE (merged; lock-screen look unverified on a real lock) |
 | Lock screen player with album art full screen | DONE, off by default (check it on a real lock screen first) |
 | Weather at a glance (+ alternate weather layout) | DONE (merged) |
@@ -32,7 +32,7 @@ Claude/Codex pop-ups, auto-updater, haptics, settings panel.
 | Real audio-reactive waveform visualizer | DONE wave 2 (AudioVisualizer.swift): Core Audio process tap + vDSP FFT, 8 bands, falls back to fake bars |
 | Per-app EQ | TODO wave 3 (CoreAudio process taps) |
 | Face ID unlock with liveness + auto-lock | TODO wave 3: hand off to Mac ID (Sammy's own Glance fork) |
-| Notchless Macs: builds its own island | TODO wave 2 (check current fallback) |
+| Notchless Macs: builds its own island | DONE (drawn 200×32 island + Show Island On setting; multi-display untested) |
 | Animated (motion) album art from Apple Music | TODO wave 3 |
 | Lock-screen clock with depth cut-out + Liquid Glass clock | TODO wave 3 |
 | Guided first-run setup | TODO wave 2 |
