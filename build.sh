@@ -16,6 +16,11 @@ swiftc -parse-as-library -O \
     Sources/*.swift \
     -framework AppKit -framework SwiftUI -framework AVFoundation -framework EventKit -framework Combine -framework ServiceManagement -framework QuickLookThumbnailing -framework CoreLocation
 
+echo "▸ Compiling MediaRemote bridge (loaded by /usr/bin/perl for system Now Playing)…"
+clang -dynamiclib -fobjc-arc -O2 -arch arm64 -arch x86_64 -mmacosx-version-min=14.0 \
+    -framework Foundation \
+    -o "$RES/MediaRemoteBridge.dylib" Helpers/MediaRemoteBridge.m
+
 echo "▸ Bundling…"
 cp Info.plist "$APP/Contents/Info.plist"
 [ -f AppIcon.icns ] && cp AppIcon.icns "$RES/AppIcon.icns"

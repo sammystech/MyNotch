@@ -4,10 +4,11 @@ import ImageIO
 
 // MARK: - Now-playing source
 //
-// macOS 27 restricts the private MediaRemote framework to Apple-signed apps, so
-// a third-party app can't read system now-playing that way. Instead we script
-// Music.app and Spotify directly (AppleScript) — exact data, and it works for
-// an ad-hoc-signed app after a one-time "control Music/Spotify" permission.
+// macOS 15.4+ restricts the private MediaRemote framework to Apple-signed
+// apps. Primary source: NowPlayingStream (MediaRemote from inside Apple's
+// /usr/bin/perl via our bridge dylib) — every player Control Center shows.
+// Fallback (kept intact): script Music.app and Spotify directly (AppleScript),
+// used until the stream has delivered a real track, or whenever it's down.
 
 private struct Player {
     let name: String          // AppleScript app name
@@ -24,6 +25,7 @@ private let players = [
 
 struct NowPlaying: Equatable {
     var app = ""
+    var bundleID = ""          // source app (system stream only; "" from AppleScript)
     var title = ""
     var artist = ""
     var album = ""
@@ -183,8 +185,14 @@ final class MusicController: ObservableObject {
     private var pauseHideWork: DispatchWorkItem?
     private let pauseGrace: TimeInterval = 6     // keep the island this long after pausing
 
+    // System-wide stream. `systemSource` turns true once it delivers a real
+    // track; from then on it is authoritative and the AppleScript poll idles.
+    private let stream = NowPlayingStream()
+    private(set) var systemSource = false
+
     init() {
         trackRunningPlayers()
+        startStream()
         poll()
         let t = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in self?.poll() }
         RunLoop.main.add(t, forMode: .common)
@@ -229,7 +237,93 @@ final class MusicController: ObservableObject {
     /// the controls looked dead, then everything fired in a burst.
     private var commandInFlight = false   // main thread
 
+    // MARK: System stream
+
+    private func startStream() {
+        guard ProcessInfo.processInfo.environment["MYNOTCH_NOMEDIAREMOTE"] != "1" else { return }
+        stream.onState = { [weak self] st in self?.applyStream(st) }
+        // Helper died: AppleScript takes over until the restarted one proves itself.
+        stream.onExit = { [weak self] in self?.systemSource = false }
+        guard stream.start() else { return }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            self?.stream.stop()
+        }
+    }
+
+    private func applyStream(_ st: NowPlayingStream.State) {
+        guard !fake else { return }
+        if st.empty || st.title.isEmpty {
+            if systemSource { clear() }       // before it's proven, AppleScript decides
+            return
+        }
+        systemSource = true
+        var np = NowPlaying()
+        np.app = st.appName.isEmpty ? st.bundleID : st.appName
+        np.bundleID = st.bundleID
+        np.title = st.title
+        np.artist = st.artist
+        np.album = st.album
+        np.duration = st.duration
+        np.playing = st.playing
+        // MediaRemote reports elapsed as of `timestamp`; bring it to now so
+        // `position(at:)` extrapolates from a fresh sample.
+        let since = max(0, Date().timeIntervalSince(st.timestamp))
+        np.elapsed = st.playing ? st.elapsed + since : st.elapsed
+        if np.duration > 0 { np.elapsed = min(np.elapsed, np.duration) }
+        np.sampledAt = Date()
+
+        let changed = now?.trackKey != np.trackKey
+        if changed { artworkKey = np.trackKey; artwork = nil }
+        if st.artworkChanged { setStreamArtwork(st.artworkData, key: np.trackKey) }
+        if changed && !st.artworkChanged {
+            // Covers often trail the title by a moment; if none shows up,
+            // use the player-specific lookups (Music/Spotify only, so a
+            // YouTube video never gets a random album cover).
+            let key = np.trackKey, snapshot = np
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                guard let self, self.artworkKey == key, self.artwork == nil,
+                      players.contains(where: { $0.name == snapshot.app }) else { return }
+                self.fetchArtwork(for: snapshot)
+            }
+        }
+        if let cur = now, !changed, cur.playing == np.playing,
+           abs(cur.duration - np.duration) < 0.5,
+           abs(cur.position(at: np.sampledAt) - np.elapsed) < 1.0 {
+            updateIsland(playing: np.playing)
+            return
+        }
+        now = np
+        updateIsland(playing: np.playing)
+    }
+
+    private func setStreamArtwork(_ data: Data?, key: String) {
+        guard let data else {
+            if artworkKey == key { artwork = nil }
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let img = Self.decodeArtwork(data)
+            DispatchQueue.main.async {
+                guard let self, self.artworkKey == key, let img else { return }
+                self.artwork = img
+            }
+        }
+    }
+
+    /// Routes an AppleScript transport verb through MediaRemote when the
+    /// system stream is the source. Returns false → use AppleScript.
+    private func streamTransport(_ verb: String) -> Bool {
+        guard systemSource else { return false }
+        let map = ["playpause": "toggle", "next track": "next", "previous track": "prev",
+                   "pause": "pause", "play": "play"]
+        guard let cmd = map[verb] else { return false }
+        stream.send(cmd)
+        return true
+    }
+
     func command(_ verb: String) {
+        if streamTransport(verb) { return }
         guard !commandInFlight else { return }
         guard let app = now?.app ?? runningPlayer()?.name else { return }
         commandInFlight = true
@@ -298,6 +392,11 @@ final class MusicController: ObservableObject {
         }
         let pos = max(0, target ?? jogStartPos)
         optimisticPosition(pos, playing: resume)
+        if systemSource {
+            stream.send("seek \(pos)")
+            if resume { stream.send("play") }
+            return
+        }
         // Seek and resume in ONE event so `play` can never be separated from
         // (or reordered before) the seek by other queued work.
         let script = resume
@@ -326,6 +425,7 @@ final class MusicController: ObservableObject {
     }
 
     private func resumePlayback(_ app: String) {
+        if streamTransport("play") { return }
         Self.runScriptAsync("tell application \"\(app)\" to play") { [weak self] _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self?.poll() }
         }
@@ -348,6 +448,7 @@ final class MusicController: ObservableObject {
         guard let app = now?.app else { return }
         let secs = max(0, seconds)
         optimisticPosition(secs, playing: false)
+        if systemSource { stream.send("seek \(secs)"); return }
         Self.runScriptAsync("tell application \"\(app)\" to set player position to \(secs)") { [weak self] _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self?.poll() }
         }
@@ -357,7 +458,7 @@ final class MusicController: ObservableObject {
         // Never let polls stack up. Without this the 1.5s timer keeps firing
         // while a slow Apple Event is still outstanding, and every queued poll
         // delays the user's own play/pause/seek behind it.
-        guard !pollInFlight, !fake else { return }
+        guard !pollInFlight, !fake, !systemSource else { return }
         guard let player = runningPlayer() else { clear(); return }
         let sep = "\u{001F}"      // unit separator — won't appear in metadata
         let src = """
@@ -520,7 +621,7 @@ final class MusicController: ObservableObject {
     /// back the original upload (often 3000px+); drawing that full-size into a
     /// record spinning at 60fps and a blurred backdrop was the heavy part of
     /// the Music tab. 600px is plenty for a 124pt disc on Retina.
-    private static func decodeArtwork(_ data: Data) -> NSImage? {
+    static func decodeArtwork(_ data: Data) -> NSImage? {
         guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let opts: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -621,14 +722,15 @@ struct ArtworkView: View {
 /// The player's own app icon + name ("Music", "Spotify"), cached per app.
 private enum SourceBadge {
     private static var cache: [String: NSImage?] = [:]   // misses cached too
-    static func icon(for app: String) -> NSImage? {
-        if let hit = cache[app] { return hit }
-        guard let id = players.first(where: { $0.name == app })?.bundleID,
+    static func icon(for app: String, bundleID: String = "") -> NSImage? {
+        let cacheKey = bundleID.isEmpty ? app : bundleID
+        if let hit = cache[cacheKey] { return hit }
+        guard let id = bundleID.isEmpty ? players.first(where: { $0.name == app })?.bundleID : bundleID,
               let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else {
-            cache[app] = .some(nil); return nil
+            cache[cacheKey] = .some(nil); return nil
         }
         let img = NSWorkspace.shared.icon(forFile: url.path)
-        cache[app] = img
+        cache[cacheKey] = img
         return img
     }
     static func label(for app: String) -> String { app == "Music" ? "Apple Music" : app }
@@ -1119,7 +1221,7 @@ struct MusicPanel: View {
 
     private func source(_ np: NowPlaying, artist: String? = nil) -> some View {
         HStack(spacing: 4) {
-            if let icon = SourceBadge.icon(for: np.app) {
+            if let icon = SourceBadge.icon(for: np.app, bundleID: np.bundleID) {
                 Image(nsImage: icon).resizable().frame(width: 11, height: 11)
             }
             Text((artist ?? SourceBadge.label(for: np.app)).uppercased())

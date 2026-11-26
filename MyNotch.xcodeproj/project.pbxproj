@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		011927DA0F4C89574EE10E10 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81164A87F03012E85B8662C1 /* App.swift */; };
+		03673D7D8A666CA47D4AC1E5 /* NowPlayingStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAA45BAEFB4422548355BAE6 /* NowPlayingStream.swift */; };
 		04C4F91C3BC22728D2FE22DE /* ClaudeToast.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62AD59E7F3242444F77D0EF5 /* ClaudeToast.swift */; };
 		0A3EC74A0506C495D6F2F20B /* ScratchAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1A19BB4EA0D54439B9F2A6E /* ScratchAudio.swift */; };
 		123319DD0504B97B9F610AC9 /* NotchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83BBB2F82164ACA2811E79F5 /* NotchView.swift */; };
@@ -17,9 +18,12 @@
 		2DD2574F9B2ED8C35891964F /* GlassStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = F65CBD1D9BF4DB46EBDA0BC3 /* GlassStyle.swift */; };
 		35535336D05B9142A5429CDB /* Widgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F7091711C7CC0E98780CEAD /* Widgets.swift */; };
 		411BC69E73F3522CEA068EFD /* Prefs.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3723B2BF148CA7E57205EC3 /* Prefs.swift */; };
+		428469B661A324E93E0464AA /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 798657708BA6519D5B1C13B9 /* Theme.swift */; };
 		47656DE7CF375876C0E09E57 /* SystemEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98EBB597B2813631716CEB15 /* SystemEvents.swift */; };
 		4D2826131AD3FA447B067178 /* FocusMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E9765C5668DACF78875B952 /* FocusMonitor.swift */; };
+		5467CE3CD9E606002D0624D5 /* MediaRemoteBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = 1E37EC495DEF062DF0721591 /* MediaRemoteBridge.m */; };
 		568BFF0BF3B036879CAAF3FE /* Weather.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA8B0A15C03E02292245FF8C /* Weather.swift */; };
+		5A4DC7A7D2988A8BFA590BBE /* MediaRemoteBridge.dylib in Embed Dependencies */ = {isa = PBXBuildFile; fileRef = 1EFEE3A492C1162AA2216BDE /* MediaRemoteBridge.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		5F7756E3F3B144463E2806D5 /* Lyrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECEB98D95E51246AA3FA8049 /* Lyrics.swift */; };
 		65066F1281F1040A1557E49D /* HookInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A78E25C4D9F378B387BAEC /* HookInstaller.swift */; };
 		69273239CC64DEE85CB8A834 /* ScreenCorners.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9229E01BD24BCB0E72321B5 /* ScreenCorners.swift */; };
@@ -32,8 +36,33 @@
 		9D7CF1EAAC411977B2D8B9AD /* CalendarWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6B4A2A2FF2EA91DD75C2ADF /* CalendarWidget.swift */; };
 		B63386BF3972F06D48A3FDCF /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 93CAF1A48555B0B1B456705B /* AppIcon.icon */; };
 		BE45E47DB132B3AC4029B365 /* SystemHUD.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DA413C6571AACBA173308B2 /* SystemHUD.swift */; };
+		C5CF287B20EBDA17DE2D0A4F /* AudioOutputs.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE82D18F541C971D1ED01E1C /* AudioOutputs.swift */; };
 		EB4ECB5946F9993A2528F03E /* LockScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 565AA3079592C5D78D456608 /* LockScreen.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		0449BA520055AF7C06D94E88 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 8877532E7F42890AA25EEFF7 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F5C2B2EDB0EE22B05BFEAC6A;
+			remoteInfo = MediaRemoteBridge;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		6E8939DA55985E8BD3DC8A22 /* Embed Dependencies */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 7;
+			files = (
+				5A4DC7A7D2988A8BFA590BBE /* MediaRemoteBridge.dylib in Embed Dependencies */,
+			);
+			name = "Embed Dependencies";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		03A62F0C72611AED22D9BCF5 /* Updater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updater.swift; sourceTree = "<group>"; };
@@ -41,9 +70,12 @@
 		0BEA2C3BB417FCBA3EBE753F /* NotchController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotchController.swift; sourceTree = "<group>"; };
 		0E17211D8825DBFF2CF17195 /* CameraWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraWidget.swift; sourceTree = "<group>"; };
 		1DA413C6571AACBA173308B2 /* SystemHUD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemHUD.swift; sourceTree = "<group>"; };
+		1E37EC495DEF062DF0721591 /* MediaRemoteBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MediaRemoteBridge.m; sourceTree = "<group>"; };
+		1EFEE3A492C1162AA2216BDE /* MediaRemoteBridge.dylib */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.dylib"; includeInIndex = 0; path = MediaRemoteBridge.dylib; sourceTree = BUILT_PRODUCTS_DIR; };
 		2F7091711C7CC0E98780CEAD /* Widgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Widgets.swift; sourceTree = "<group>"; };
 		565AA3079592C5D78D456608 /* LockScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockScreen.swift; sourceTree = "<group>"; };
 		62AD59E7F3242444F77D0EF5 /* ClaudeToast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeToast.swift; sourceTree = "<group>"; };
+		798657708BA6519D5B1C13B9 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		81164A87F03012E85B8662C1 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		83BBB2F82164ACA2811E79F5 /* NotchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotchView.swift; sourceTree = "<group>"; };
 		88D055CC0AE34AAA44F46A8B /* ShelfWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfWidget.swift; sourceTree = "<group>"; };
@@ -52,9 +84,11 @@
 		93CAF1A48555B0B1B456705B /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		98EBB597B2813631716CEB15 /* SystemEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemEvents.swift; sourceTree = "<group>"; };
 		A1A19BB4EA0D54439B9F2A6E /* ScratchAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScratchAudio.swift; sourceTree = "<group>"; };
+		AAA45BAEFB4422548355BAE6 /* NowPlayingStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingStream.swift; sourceTree = "<group>"; };
 		B03FE4B1E584DFA490F78A04 /* MyNotch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MyNotch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BA8B0A15C03E02292245FF8C /* Weather.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Weather.swift; sourceTree = "<group>"; };
 		C0A6285B9A29FDC28E5D68AE /* PortalOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortalOverlay.swift; sourceTree = "<group>"; };
+		CE82D18F541C971D1ED01E1C /* AudioOutputs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioOutputs.swift; sourceTree = "<group>"; };
 		D4A78E25C4D9F378B387BAEC /* HookInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HookInstaller.swift; sourceTree = "<group>"; };
 		D8A6D7130156024F15903587 /* NotificationMirror.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationMirror.swift; sourceTree = "<group>"; };
 		E3723B2BF148CA7E57205EC3 /* Prefs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prefs.swift; sourceTree = "<group>"; };
@@ -70,6 +104,7 @@
 			isa = PBXGroup;
 			children = (
 				81164A87F03012E85B8662C1 /* App.swift */,
+				CE82D18F541C971D1ED01E1C /* AudioOutputs.swift */,
 				F6B4A2A2FF2EA91DD75C2ADF /* CalendarWidget.swift */,
 				0E17211D8825DBFF2CF17195 /* CameraWidget.swift */,
 				62AD59E7F3242444F77D0EF5 /* ClaudeToast.swift */,
@@ -82,6 +117,7 @@
 				0BEA2C3BB417FCBA3EBE753F /* NotchController.swift */,
 				83BBB2F82164ACA2811E79F5 /* NotchView.swift */,
 				D8A6D7130156024F15903587 /* NotificationMirror.swift */,
+				AAA45BAEFB4422548355BAE6 /* NowPlayingStream.swift */,
 				C0A6285B9A29FDC28E5D68AE /* PortalOverlay.swift */,
 				8B0B33756828A585D9C136A0 /* PortalReceiver.swift */,
 				E3723B2BF148CA7E57205EC3 /* Prefs.swift */,
@@ -91,6 +127,7 @@
 				88D055CC0AE34AAA44F46A8B /* ShelfWidget.swift */,
 				98EBB597B2813631716CEB15 /* SystemEvents.swift */,
 				1DA413C6571AACBA173308B2 /* SystemHUD.swift */,
+				798657708BA6519D5B1C13B9 /* Theme.swift */,
 				03A62F0C72611AED22D9BCF5 /* Updater.swift */,
 				BA8B0A15C03E02292245FF8C /* Weather.swift */,
 				2F7091711C7CC0E98780CEAD /* Widgets.swift */,
@@ -102,6 +139,7 @@
 			isa = PBXGroup;
 			children = (
 				93CAF1A48555B0B1B456705B /* AppIcon.icon */,
+				F12164C3EAC0CA35CA5815D5 /* Helpers */,
 				16E394A64423E2634144D1F4 /* Sources */,
 				DC37C9F6390A8008C5B7D9EE /* Products */,
 			);
@@ -110,9 +148,18 @@
 		DC37C9F6390A8008C5B7D9EE /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				1EFEE3A492C1162AA2216BDE /* MediaRemoteBridge.dylib */,
 				B03FE4B1E584DFA490F78A04 /* MyNotch.app */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		F12164C3EAC0CA35CA5815D5 /* Helpers */ = {
+			isa = PBXGroup;
+			children = (
+				1E37EC495DEF062DF0721591 /* MediaRemoteBridge.m */,
+			);
+			path = Helpers;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -124,10 +171,12 @@
 			buildPhases = (
 				7A172AE023665A3FCB0BDB04 /* Sources */,
 				FC310609378145A959B63FAB /* Resources */,
+				6E8939DA55985E8BD3DC8A22 /* Embed Dependencies */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				784E22951D3D9F1C580237AE /* PBXTargetDependency */,
 			);
 			name = MyNotch;
 			packageProductDependencies = (
@@ -135,6 +184,23 @@
 			productName = MyNotch;
 			productReference = B03FE4B1E584DFA490F78A04 /* MyNotch.app */;
 			productType = "com.apple.product-type.application";
+		};
+		F5C2B2EDB0EE22B05BFEAC6A /* MediaRemoteBridge */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F425EF30A44355E6BC56D772 /* Build configuration list for PBXNativeTarget "MediaRemoteBridge" */;
+			buildPhases = (
+				9F59B42C747F15EA0AE51298 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MediaRemoteBridge;
+			packageProductDependencies = (
+			);
+			productName = MediaRemoteBridge;
+			productReference = 1EFEE3A492C1162AA2216BDE /* MediaRemoteBridge.dylib */;
+			productType = "com.apple.product-type.library.dynamic";
 		};
 /* End PBXNativeTarget section */
 
@@ -146,6 +212,10 @@
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
 					87A48C7B988C7CE9C10B4986 = {
+						DevelopmentTeam = CH6CSBA54G;
+						ProvisioningStyle = Automatic;
+					};
+					F5C2B2EDB0EE22B05BFEAC6A = {
 						DevelopmentTeam = CH6CSBA54G;
 						ProvisioningStyle = Automatic;
 					};
@@ -165,6 +235,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				F5C2B2EDB0EE22B05BFEAC6A /* MediaRemoteBridge */,
 				87A48C7B988C7CE9C10B4986 /* MyNotch */,
 			);
 		};
@@ -187,6 +258,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				011927DA0F4C89574EE10E10 /* App.swift in Sources */,
+				C5CF287B20EBDA17DE2D0A4F /* AudioOutputs.swift in Sources */,
 				9D7CF1EAAC411977B2D8B9AD /* CalendarWidget.swift in Sources */,
 				26280CD0B4441C281F0C21A2 /* CameraWidget.swift in Sources */,
 				04C4F91C3BC22728D2FE22DE /* ClaudeToast.swift in Sources */,
@@ -199,6 +271,7 @@
 				710D31E2DC7C20C8EA488273 /* NotchController.swift in Sources */,
 				123319DD0504B97B9F610AC9 /* NotchView.swift in Sources */,
 				27D26AB6CB2BB63362C5E957 /* NotificationMirror.swift in Sources */,
+				03673D7D8A666CA47D4AC1E5 /* NowPlayingStream.swift in Sources */,
 				8771C8FD4C0333398CE6DC76 /* PortalOverlay.swift in Sources */,
 				146E5DB249DEA129ED6560C3 /* PortalReceiver.swift in Sources */,
 				411BC69E73F3522CEA068EFD /* Prefs.swift in Sources */,
@@ -208,13 +281,30 @@
 				9419AACFF82A2F5F7B849425 /* ShelfWidget.swift in Sources */,
 				47656DE7CF375876C0E09E57 /* SystemEvents.swift in Sources */,
 				BE45E47DB132B3AC4029B365 /* SystemHUD.swift in Sources */,
+				428469B661A324E93E0464AA /* Theme.swift in Sources */,
 				99D8585C4F0B7C35B1DB459B /* Updater.swift in Sources */,
 				568BFF0BF3B036879CAAF3FE /* Weather.swift in Sources */,
 				35535336D05B9142A5429CDB /* Widgets.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		9F59B42C747F15EA0AE51298 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5467CE3CD9E606002D0624D5 /* MediaRemoteBridge.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		784E22951D3D9F1C580237AE /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = F5C2B2EDB0EE22B05BFEAC6A /* MediaRemoteBridge */;
+			targetProxy = 0449BA520055AF7C06D94E88 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		13749AA1455236DC9E86B9A6 /* Release */ = {
@@ -272,6 +362,48 @@
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;
+		};
+		299F4415A8A7D4858941244F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = CH6CSBA54G;
+				ENABLE_HARDENED_RUNTIME = YES;
+				EXECUTABLE_PREFIX = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sammittman.MediaRemoteBridge;
+				PRODUCT_NAME = MediaRemoteBridge;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		6EB7C03910FD2B013D37A153 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = CH6CSBA54G;
+				ENABLE_HARDENED_RUNTIME = YES;
+				EXECUTABLE_PREFIX = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sammittman.MediaRemoteBridge;
+				PRODUCT_NAME = MediaRemoteBridge;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
 		};
 		A0090B69C30EEF378ABC120A /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -403,6 +535,15 @@
 			buildConfigurations = (
 				D9C8D596BF9BB8400DFEFE3A /* Debug */,
 				13749AA1455236DC9E86B9A6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		F425EF30A44355E6BC56D772 /* Build configuration list for PBXNativeTarget "MediaRemoteBridge" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6EB7C03910FD2B013D37A153 /* Debug */,
+				299F4415A8A7D4858941244F /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

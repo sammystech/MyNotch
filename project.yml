@@ -12,6 +12,15 @@ targets:
     sources:
       - Sources
       - AppIcon.icon
+    dependencies:
+      # Not linked: copied into Resources and dlopen'ed by /usr/bin/perl
+      # (see Helpers/MediaRemoteBridge.m). Signed on copy with the app.
+      - target: MediaRemoteBridge
+        link: false
+        embed: true
+        codeSign: true
+        copy:
+          destination: resources
     settings:
       base:
         PRODUCT_NAME: MyNotch
@@ -28,3 +37,18 @@ targets:
         # Info.plist is the source of truth for versions.
         MARKETING_VERSION: ""
         CURRENT_PROJECT_VERSION: ""
+  MediaRemoteBridge:
+    type: library.dynamic
+    platform: macOS
+    sources:
+      - Helpers/MediaRemoteBridge.m
+    settings:
+      base:
+        PRODUCT_NAME: MediaRemoteBridge
+        EXECUTABLE_PREFIX: ""
+        CLANG_ENABLE_OBJC_ARC: YES
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        DEVELOPMENT_TEAM: CH6CSBA54G
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_HARDENED_RUNTIME: YES
+        SKIP_INSTALL: YES

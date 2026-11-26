@@ -119,6 +119,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if LyricsController.runDebugTestIfRequested() { return }   // MYNOTCH_LYRICSTEST: headless, quits
+        // MYNOTCH_NOWPLAYINGTEST=1: start the MediaRemote helper, print the first
+        // 3 JSON states (artwork shortened) or "NOWPLAYING none" after 5 s, quit.
+        if ProcessInfo.processInfo.environment["MYNOTCH_NOWPLAYINGTEST"] == "1" {
+            NowPlayingStream.runDebugTest(); return
+        }
         NSApp.setActivationPolicy(.accessory)   // no Dock icon
         // MYNOTCH_OUTPUTSTEST=1: print the audio output list and quit, before
         // anything else runs (and before quitting other running copies).
