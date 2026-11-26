@@ -35,4 +35,4 @@ Claude/Codex pop-ups, auto-updater, haptics, settings panel.
 | Notchless Macs: builds its own island | DONE (drawn 200×32 island + Show Island On setting; multi-display untested) |
 | Animated (motion) album art from Apple Music | TODO wave 3 |
 | Lock-screen clock with depth cut-out + Liquid Glass clock | TODO wave 3 |
-| Guided first-run setup | TODO wave 2 |
+| Guided first-run setup | DONE (rendered; real window untested) |
