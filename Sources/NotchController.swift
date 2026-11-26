@@ -192,7 +192,7 @@ final class NotchController {
     private static let anim = NotchMotion.open
 
     init() {
-        NotchState.shared.notchSize = Self.detectNotch()
+        if let s = IslandScreen.choose() { NotchState.shared.notchSize = IslandScreen.islandSize(on: s) }
         let size = state.windowSize
         panel = NotchPanel(
             contentRect: NSRect(origin: .zero, size: size),
@@ -258,11 +258,16 @@ final class NotchController {
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil, queue: .main
         ) { [weak self] _ in
-            guard let self else { return }
-            self.state.notchSize = Self.detectNotch()
-            self.positionAtTop()
-            self.container.refresh()
+            self?.relocate(force: true)
         }
+
+        // Show Island On changed in Settings: move now. ($islandScreen fires
+        // in willSet, so pass the new value through.)
+        Prefs.shared.$islandScreen
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] pref in self?.relocate(pref: pref, force: true) }
+            .store(in: &bag)
 
         // Safety-net poll: enter/exit events don't fire for warped cursors,
         // space switches, or a cursor already parked on the notch at launch.
@@ -345,6 +350,7 @@ final class NotchController {
         } else {
             armIfFileDrag()
         }
+        followMouseIfNeeded()
 
         let live = state.expanded ? state.openSize : state.collapsedHitSize
         let f = panel.frame
@@ -609,29 +615,115 @@ final class NotchController {
         }
     }
 
-    private func targetScreen() -> NSScreen? { NSScreen.notch }
+    private func targetScreen() -> NSScreen? { IslandScreen.choose() }
 
     // Fixed-size window, flush to the very top, centered horizontally.
     private func positionAtTop() {
-        guard let screen = targetScreen()?.frame else { return }
+        guard let screen = targetScreen() else { return }
+        islandDisplay = screen.displayID
+        let f = screen.frame
         let size = state.windowSize
-        let x = screen.midX - size.width / 2
-        let y = screen.maxY - size.height
+        let x = f.midX - size.width / 2
+        let y = f.maxY - size.height
         panel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
     }
 
-    // Measure the real hardware notch so the collapsed pill fits it exactly.
-    private static func detectNotch() -> CGSize {
-        guard let screen = NSScreen.notch else { return CGSize(width: 220, height: 32) }
-        let top = screen.safeAreaInsets.top
-        if top > 0,
-           let left = screen.auxiliaryTopLeftArea,
-           let right = screen.auxiliaryTopRightArea {
-            let width = screen.frame.width - left.width - right.width
-            return CGSize(width: width, height: top)
+    // Which display the island is on now, so relocation only happens on a change.
+    private var islandDisplay: CGDirectDisplayID?
+    private var screenCheckTick = 0
+
+    /// Re-pick the island's display (Show Island On) and, if it changed or
+    /// `force`, re-measure the notch and move there. Never mid-interaction.
+    private func relocate(pref: String = Prefs.shared.islandScreen, force: Bool = false) {
+        guard let screen = IslandScreen.choose(pref: pref) else { return }
+        guard force || screen.displayID != islandDisplay else { return }
+        if !force, state.expanded || state.fileDragArmed || state.interacting { return }
+        state.notchSize = IslandScreen.islandSize(on: screen)
+        // positionAtTop() re-chooses from the stored pref, which lags a
+        // just-changed pref by one willSet — place on `screen` directly.
+        islandDisplay = screen.displayID
+        let f = screen.frame, size = state.windowSize
+        panel.setFrame(NSRect(x: f.midX - size.width / 2, y: f.maxY - size.height,
+                              width: size.width, height: size.height), display: true)
+        container.refresh()
+    }
+
+    /// "Display With Mouse": called from the 0.1 s poll, but only looks every
+    /// 3rd tick, and only moves the window when the cursor's display changed.
+    private func followMouseIfNeeded() {
+        guard Prefs.shared.islandScreen == IslandScreen.mouse else { return }
+        screenCheckTick += 1
+        guard screenCheckTick % 3 == 0 else { return }
+        relocate()
+    }
+}
+
+/// Picks the display the island lives on and the size of its collapsed pill.
+/// Hardware-notch displays use the measured notch; any other display gets a
+/// drawn 200x32 pill flush with its top edge.
+enum IslandScreen {
+    static let builtIn = "builtin", main = "main", mouse = "mouse"
+    static let choices: [(id: String, title: String)] = [
+        (builtIn, "Built-in Display"), (main, "Main Display"), (mouse, "Display With Mouse"),
+    ]
+    /// MYNOTCH_FAKENOTCHLESS=1: treat every display as notchless (testing).
+    static let fakeNotchless = ProcessInfo.processInfo.environment["MYNOTCH_FAKENOTCHLESS"] == "1"
+    static let drawnSize = CGSize(width: 200, height: 32)
+
+    static func hasNotch(_ s: NSScreen) -> Bool {
+        !fakeNotchless && s.safeAreaInsets.top > 0
+            && s.auxiliaryTopLeftArea != nil && s.auxiliaryTopRightArea != nil
+    }
+
+    static func isBuiltIn(_ s: NSScreen) -> Bool { CGDisplayIsBuiltin(s.displayID) != 0 }
+
+    static func choose(pref: String = Prefs.shared.islandScreen,
+                       mouse at: NSPoint = NSEvent.mouseLocation) -> NSScreen? {
+        let screens = NSScreen.screens
+        // Built-in: the notch display (unchanged behaviour), else the laptop
+        // panel, else (closed lid / desktop Mac) the menu-bar display.
+        let builtIn = screens.first(where: hasNotch) ?? screens.first(where: isBuiltIn) ?? screens.first
+        switch pref {
+        case main:
+            return screens.first ?? builtIn          // screens[0] = the menu-bar display
+        case mouse:
+            // maxY inclusive: a cursor pinned to the top edge is on that screen.
+            return screens.first { s in
+                let r = s.frame
+                return at.x >= r.minX && at.x < r.maxX && at.y >= r.minY && at.y <= r.maxY
+            } ?? builtIn
+        default:
+            return builtIn
         }
-        // No hardware notch — use a tidy pill.
-        return CGSize(width: 220, height: 32)
+    }
+
+    // Measure the real hardware notch so the collapsed pill fits it exactly.
+    static func islandSize(on screen: NSScreen) -> CGSize {
+        if hasNotch(screen), let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
+            return CGSize(width: screen.frame.width - left.width - right.width, height: screen.safeAreaInsets.top)
+        }
+        return drawnSize          // no hardware notch: draw our own pill
+    }
+
+    /// The collapsed pill's rect in global screen coordinates.
+    static func islandRect(on screen: NSScreen) -> NSRect {
+        let size = islandSize(on: screen), f = screen.frame
+        return NSRect(x: f.midX - size.width / 2, y: f.maxY - size.height, width: size.width, height: size.height)
+    }
+
+    /// MYNOTCH_SCREENSTEST=1: print screens and the pick for every choice.
+    static func printReport() {
+        func r(_ x: NSRect) -> String { "(\(Int(x.minX)),\(Int(x.minY)) \(Int(x.width))x\(Int(x.height)))" }
+        let m = NSEvent.mouseLocation
+        print("SCREENS fakeNotchless=\(fakeNotchless) mouse=(\(Int(m.x)),\(Int(m.y))) count=\(NSScreen.screens.count)")
+        for (i, s) in NSScreen.screens.enumerated() {
+            print("SCREEN \(i) id=\(s.displayID) name=\"\(s.localizedName)\" frame=\(r(s.frame)) builtIn=\(isBuiltIn(s)) hardwareNotch=\(s.safeAreaInsets.top > 0) hasNotch=\(hasNotch(s))")
+        }
+        for c in choices {
+            guard let s = choose(pref: c.id) else { print("CHOICE \(c.id) -> none"); continue }
+            let i = NSScreen.screens.firstIndex(of: s) ?? -1
+            print("CHOICE \(c.id) -> screen \(i) \"\(s.localizedName)\" notch=\(hasNotch(s)) island=\(r(islandRect(on: s)))")
+        }
     }
 }
 
@@ -642,5 +734,9 @@ extension NSScreen {
     /// in the island used to jump over to it.
     static var notch: NSScreen? {
         screens.first { $0.safeAreaInsets.top > 0 } ?? screens.first
+    }
+
+    var displayID: CGDirectDisplayID {
+        (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
     }
 }

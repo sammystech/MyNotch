@@ -30,6 +30,21 @@ struct SettingsPanel: View {
                         row("Open at Login", "power", .gray, $settings.launchAtLogin)
                         separator
                         row("Haptic Feedback", "hand.tap.fill", .blue, $settings.haptics)
+                        separator
+                        HStack(spacing: 10) {
+                            tile("display", .gray)
+                            Text("Show Island On")
+                                .font(.system(size: 11.5))
+                                .foregroundColor(.ink.opacity(0.92))
+                            Spacer()
+                            Picker("", selection: $settings.islandScreen) {
+                                ForEach(IslandScreen.choices, id: \.id) { Text($0.title).tag($0.id) }
+                            }
+                            .pickerStyle(.menu)
+                            .labelsHidden()
+                            .fixedSize()
+                        }
+                        .padding(.vertical, 6)
                     }
 
                     card {

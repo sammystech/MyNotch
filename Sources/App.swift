@@ -176,6 +176,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + secs) { exit(0) }
             return
         }
+        // MYNOTCH_SCREENSTEST=1: print displays + Show Island On picks, quit
+        // (before the single-instance guard, so the installed copy keeps running).
+        if ProcessInfo.processInfo.environment["MYNOTCH_SCREENSTEST"] == "1" {
+            IslandScreen.printReport()
+            exit(0)
+        }
         // Only one My Notch at a time. Two copies (say an old install and a
         // fresh build) stack two islands, and only one of them holds the
         // Accessibility grant, so macOS's own volume pop-up comes back.

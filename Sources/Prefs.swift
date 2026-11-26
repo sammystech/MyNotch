@@ -44,6 +44,8 @@ final class Prefs: ObservableObject {
     @Published var realVisualizer: Bool { didSet { set(realVisualizer, "prefRealVisualizer"); AudioVisualizer.shared.sync() } }
     /// Pop-up when AirPods switch Noise Cancellation / Transparency / Adaptive / Off.
     @Published var listeningModeAlerts: Bool { didSet { set(listeningModeAlerts, "prefListeningModeAlerts"); ListeningMode.shared.sync() } }
+    /// Show Island On: "builtin" (default), "main" or "mouse" — see IslandScreen.
+    @Published var islandScreen: String { didSet { UserDefaults.standard.set(islandScreen, forKey: "prefIslandScreen") } }
 
     private init() {
         let d = UserDefaults.standard
@@ -90,6 +92,7 @@ final class Prefs: ObservableObject {
         notchHidden = d.bool(forKey: "prefNotchHidden")
         realVisualizer      = flag("prefRealVisualizer")
         listeningModeAlerts = flag("prefListeningModeAlerts")
+        islandScreen        = d.string(forKey: "prefIslandScreen") ?? "builtin"
     }
 
     private func set(_ v: Bool, _ key: String) { UserDefaults.standard.set(v, forKey: key) }
