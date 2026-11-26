@@ -1,80 +1,99 @@
 import SwiftUI
 import AppKit
 import Combine
+import Collaboration
 
 // MARK: - Sections
 
 /// The Settings window's sidebar. Every pref lives in exactly one section.
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, music, lockScreen, notifications, portal, weather, shelf, display, about
+    case general, media, lockScreen, sensory, battery, focus, weather, notifications, portal, shelf, about
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general: return "General"
-        case .music: return "Music"
+        case .media: return "Media"
         case .lockScreen: return "Lock Screen"
-        case .notifications: return "Notifications & Pop-ups"
+        case .sensory: return "Sensory"
+        case .battery: return "Battery & Devices"
+        case .focus: return "Focus"
+        case .weather: return "Weather"
+        case .notifications: return "Notifications"
         case .portal: return "Portal"
-        case .weather: return "Weather & Focus"
         case .shelf: return "Shelf"
-        case .display: return "Display"
         case .about: return "About"
         }
     }
 
+    /// Filled glyph for the sidebar tile.
     var symbol: String {
         switch self {
-        case .general: return "gearshape.fill"
-        case .music: return "music.note"
+        case .general: return "gearshape"
+        case .media: return "play.fill"
         case .lockScreen: return "lock.fill"
-        case .notifications: return "bell.badge.fill"
-        case .portal: return "iphone.radiowaves.left.and.right"
-        case .weather: return "cloud.sun.fill"
+        case .sensory: return "speaker.wave.2.fill"
+        case .battery: return "bolt.fill"
+        case .focus: return "moon.fill"
+        case .weather: return "cloud.fill"
+        case .notifications: return "bell.fill"
+        case .portal: return "laptopcomputer.and.iphone"
         case .shelf: return "tray.full.fill"
-        case .display: return "display"
         case .about: return "info.circle.fill"
         }
     }
 
-    var color: Color {
+    /// Outline glyph beside the page title.
+    var headerSymbol: String {
         switch self {
-        case .general: return .gray
-        case .music: return .pink
-        case .lockScreen: return .blue
-        case .notifications: return .red
-        case .portal: return .cyan
-        case .weather: return .indigo
-        case .shelf: return .teal
-        case .display: return .purple
-        case .about: return Color(white: 0.45)
+        case .general: return "gearshape"
+        case .media: return "play"
+        case .lockScreen: return "lock"
+        case .sensory: return "speaker.wave.2"
+        case .battery: return "bolt"
+        case .focus: return "moon"
+        case .weather: return "cloud"
+        case .notifications: return "bell"
+        case .portal: return "laptopcomputer.and.iphone"
+        case .shelf: return "tray.full"
+        case .about: return "info.circle"
         }
     }
+
+    /// Sidebar groups: (header, sections). General sits on its own at the top.
+    static let groups: [(String?, [SettingsSection])] = [
+        (nil, [.general]),
+        ("Music", [.media, .lockScreen]),
+        ("Notch", [.sensory, .battery, .focus, .weather, .notifications]),
+        ("Extras", [.portal, .shelf]),
+        ("My Notch", [.about]),
+    ]
 
     /// Row titles in this section, for the sidebar search (keep in step with the views below).
     var rowTitles: [String] {
         switch self {
         case .general:
-            return ["Look", "Hide Notch", "Show Island On", "Open at Login", "Haptic Feedback",
-                    "Install Updates Automatically", "Check for Updates", "Run Setup Again"]
-        case .music:
-            return ["Music in the Notch", "Vinyl Record", "Scratch Sound", "Lyrics", "Real Audio Visualizer"]
+            return ["Open at Login", "Show Island On", "Hide Notch", "Rounded Screen Corners", "Look"]
+        case .media:
+            return ["Music in the Notch", "Lyrics", "Real Audio Visualizer", "Vinyl Record", "Scratch Sound"]
         case .lockScreen:
             return ["Music on Lock Screen", "Full-Screen Album Art"]
+        case .sensory:
+            return ["Volume & Brightness in Notch", "Accessibility", "Haptic Feedback"]
+        case .battery:
+            return ["Device & Wi-Fi Alerts", "Listening Mode Alerts"]
+        case .focus:
+            return ["Focus in Notch", "Full Disk Access"]
+        case .weather:
+            return ["Weather", "Big Weather Page", "Location"]
         case .notifications:
-            return ["Device & Wi-Fi Alerts", "Listening Mode Alerts", "Notifications in Notch",
-                    "Hide Corner Banners", "Claude Code Pop-ups", "Codex Pop-ups", "Pop-up Setup",
-                    "Volume & Brightness in Notch", "Accessibility"]
+            return ["Notifications in Notch", "Hide Corner Banners", "Claude Code Pop-ups", "Codex Pop-ups", "Pop-up Setup"]
         case .portal:
             return ["iPhone Portal", "Pairing Code", "Paired Devices", "Animate AirDrops", "AirDrop Landing Style"]
-        case .weather:
-            return ["Weather", "Big Weather Page", "Location", "Focus in Notch"]
         case .shelf:
             return ["Open Tray on Hover", "Tray"]
-        case .display:
-            return ["Rounded Screen Corners"]
         case .about:
-            return ["GitHub", "Quit My Notch"]
+            return ["Install Updates Automatically", "Check for Updates", "GitHub", "Run Setup Again", "Quit My Notch"]
         }
     }
 
@@ -104,13 +123,45 @@ final class SettingsModel: ObservableObject {
     @Published var query = ""
 }
 
+// MARK: - Palette
+
+/// Flat greys sampled from the reference design; Light is the same layout inverted.
+struct SettingsPalette {
+    let window, sidebar, divider, field, selection, tile, tileBorder: Color
+    let card, cardBorder, separator, trackOff, trackOn, capsule, capsuleBorder: Color
+    let text, groupHeader, label, footnote, subtitle, glyph: Color
+
+    private static func g(_ v: Double) -> Color { Color(.sRGB, red: v / 255, green: (v - 2) / 255, blue: (v - 2) / 255) }
+
+    static let dark = SettingsPalette(
+        window: g(50), sidebar: g(52), divider: g(70), field: g(64), selection: g(70), tile: g(64), tileBorder: g(87),
+        card: g(60), cardBorder: g(84), separator: g(74), trackOff: g(80), trackOn: g(104), capsule: g(76), capsuleBorder: g(101),
+        text: Color(white: 0.96), groupHeader: g(98), label: g(135), footnote: g(135), subtitle: g(155), glyph: .white)
+
+    static let light = SettingsPalette(
+        window: Color(white: 0.955), sidebar: Color(white: 0.94), divider: Color(white: 0.85), field: Color(white: 0.885),
+        selection: Color(white: 0.875), tile: .white, tileBorder: Color(white: 0.84),
+        card: .white, cardBorder: Color(white: 0.86), separator: Color(white: 0.89), trackOff: Color(white: 0.84),
+        trackOn: Color(white: 0.20), capsule: Color(white: 0.95), capsuleBorder: Color(white: 0.82),
+        text: Color(white: 0.1), groupHeader: Color(white: 0.55), label: Color(white: 0.46), footnote: Color(white: 0.46),
+        subtitle: Color(white: 0.42), glyph: Color(white: 0.15))
+
+    static func of(_ scheme: ColorScheme) -> SettingsPalette { scheme == .light ? light : dark }
+}
+
+private struct PaletteReader<Content: View>: View {
+    @Environment(\.colorScheme) private var scheme
+    @ViewBuilder let content: (SettingsPalette) -> Content
+    var body: some View { content(.of(scheme)) }
+}
+
 // MARK: - Window
 
 /// The one Settings window (menu bar "Settings…", the notch's gear card, end of setup).
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     static let shared = SettingsWindowController()
-    static let size = CGSize(width: 760, height: 560)
-    static let minSize = CGSize(width: 640, height: 460)
+    static let size = CGSize(width: 600, height: 870)
+    static let minSize = CGSize(width: 560, height: 640)
 
     private var window: NSWindow?
     private let model = SettingsModel()
@@ -127,20 +178,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             w.makeKeyAndOrderFront(nil)
             return
         }
-        let w = SettingsNSWindow(contentRect: NSRect(origin: .zero, size: Self.size),
-                                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                                 backing: .buffered, defer: false)
-        w.title = "My Notch Settings"
-        w.titlebarAppearsTransparent = true
-        w.titleVisibility = .hidden
-        w.isReleasedWhenClosed = false
-        w.contentMinSize = Self.minSize
-        w.contentView = NSHostingView(rootView: SettingsRootView(model: model))
-        w.setContentSize(Self.size)
+        let w = Self.makeWindow(model: model, look: Theme.shared.look)
         w.center()
-        w.setFrameAutosaveName("MyNotchSettings")
+        w.setFrameAutosaveName("MyNotchSettings2")
         w.delegate = self
-        Self.applyLook(Theme.shared.look, to: w)
         lookSub = Theme.shared.$look.receive(on: DispatchQueue.main).sink { [weak w] look in
             if let w { Self.applyLook(look, to: w) }
         }
@@ -149,12 +190,40 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         w.makeKeyAndOrderFront(nil)
     }
 
+    /// No visible title bar: content runs under a transparent titlebar, and an
+    /// empty unified toolbar makes it tall enough that the traffic lights sit
+    /// inside the top of the sidebar.
+    private static func makeWindow(model: SettingsModel, look: Look) -> NSWindow {
+        let w = SettingsNSWindow(contentRect: NSRect(origin: .zero, size: size),
+                                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                                 backing: .buffered, defer: false)
+        w.title = "My Notch Settings"
+        w.titlebarAppearsTransparent = true
+        w.titleVisibility = .hidden
+        w.titlebarSeparatorStyle = .none
+        let bar = NSToolbar(identifier: "MyNotchSettings")
+        bar.showsBaselineSeparator = false
+        w.toolbar = bar
+        w.toolbarStyle = .unified
+        w.isMovableByWindowBackground = true
+        w.isReleasedWhenClosed = false
+        w.contentMinSize = minSize
+        w.contentView = NSHostingView(rootView: SettingsRootView(model: model))
+        w.setContentSize(size)
+        applyLook(look, to: w)
+        return w
+    }
+
     /// Dark and Glass draw in Dark Aqua, Light in Aqua.
     static func appearance(for look: Look) -> NSAppearance? {
         NSAppearance(named: look == .light ? .aqua : .darkAqua)
     }
 
-    private static func applyLook(_ look: Look, to w: NSWindow) { w.appearance = appearance(for: look) }
+    private static func applyLook(_ look: Look, to w: NSWindow) {
+        w.appearance = appearance(for: look)
+        let p = look == .light ? SettingsPalette.light : .dark
+        w.backgroundColor = NSColor(p.window)
+    }
 
     func windowWillClose(_ notification: Notification) {
         lookSub = nil
@@ -166,8 +235,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     // MARK: Offscreen render (MYNOTCH_SETTINGSRENDER=<dir>)
 
-    /// Renders the sidebar and every section (window-sized and full-length) in
-    /// Dark and Light to PNGs, returns true (the caller quits before anything starts).
+    /// Renders every section (the real window, chrome included, plus a
+    /// full-length detail pane) and a search state in Dark and Light to PNGs,
+    /// returns true (the caller quits before anything starts).
     @MainActor static func renderIfRequested() -> Bool {
         guard let dir = ProcessInfo.processInfo.environment["MYNOTCH_SETTINGSRENDER"] else { return false }
         let out = URL(fileURLWithPath: dir, isDirectory: true)
@@ -175,60 +245,57 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let saved = Theme.shared.look
         for look in [Look.dark, .light] {
             Theme.shared.look = look
-            let app = appearance(for: look)
-            let sidebarModel = SettingsModel()
-            write(SettingsSidebar(model: sidebarModel).frame(width: SettingsRootView.sidebarWidth, height: size.height),
-                  size: CGSize(width: SettingsRootView.sidebarWidth, height: size.height),
-                  appearance: app, to: out.appendingPathComponent("settings-sidebar-\(look.rawValue).png"))
             // Search state: "pop" keeps only matching sections and rows.
             let searching = SettingsModel(); searching.query = "pop"; searching.selected = .notifications
-            write(SettingsRootView(model: searching), size: size, appearance: app,
-                  to: out.appendingPathComponent("settings-search-\(look.rawValue).png"))
+            writeWindow(searching, look: look, to: out.appendingPathComponent("settings-search-\(look.rawValue).png"))
             for (i, section) in SettingsSection.allCases.enumerated() {
                 let m = SettingsModel(); m.selected = section
-                write(SettingsRootView(model: m), size: size, appearance: app,
-                      to: out.appendingPathComponent("settings-\(i + 1)-\(section.rawValue)-\(look.rawValue).png"))
+                let name = String(format: "settings-%02d-%@-%@", i + 1, section.rawValue, look.rawValue)
+                writeWindow(m, look: look, to: out.appendingPathComponent("\(name).png"))
                 // Full length: a tall detail pane, so nothing hides below the fold.
-                let tall = CGSize(width: size.width - SettingsRootView.sidebarWidth, height: 1000)
-                write(SettingsDetail(section: section).frame(width: tall.width, height: tall.height),
-                      size: tall, appearance: app,
-                      to: out.appendingPathComponent("settings-\(i + 1)-\(section.rawValue)-\(look.rawValue)-full.png"))
+                let tall = CGSize(width: size.width - SettingsRootView.sidebarWidth, height: 1400)
+                writeView(SettingsDetail(section: section, scrolls: false).frame(width: tall.width, height: tall.height, alignment: .top),
+                          size: tall, look: look, to: out.appendingPathComponent("\(name)-full.png"))
             }
         }
         Theme.shared.look = saved
         return true
     }
 
-    /// Draws `view` in an offscreen window. Form, Toggle and Picker are AppKit
-    /// controls that ImageRenderer can't draw (it paints placeholders), so this
-    /// caches the real hosting view instead; MYNOTCH_SETTINGSRENDER_IR=1 uses ImageRenderer.
-    @MainActor private static func write<V: View>(_ view: V, size: CGSize, appearance: NSAppearance?, to url: URL) {
-        var cg: CGImage?
-        if ProcessInfo.processInfo.environment["MYNOTCH_SETTINGSRENDER_IR"] == "1" {
-            let r = ImageRenderer(content: view.frame(width: size.width, height: size.height)
-                .environment(\.colorScheme, appearance?.name == .aqua ? .light : .dark))
-            r.scale = 2
-            cg = r.cgImage
-        } else {
-            let w = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: size.width, height: size.height),
-                             styleMask: [.borderless], backing: .buffered, defer: false)
-            w.appearance = appearance
-            w.backgroundColor = appearance?.name == .aqua ? NSColor(white: 0.93, alpha: 1) : NSColor(white: 0.16, alpha: 1)
-            let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
-            host.frame = NSRect(origin: .zero, size: size)
-            w.contentView = host
-            w.orderFrontRegardless()
-            for _ in 0..<4 {
-                host.layoutSubtreeIfNeeded()
-                RunLoop.current.run(until: Date().addingTimeInterval(0.08))
-            }
-            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
-                host.cacheDisplay(in: host.bounds, to: rep)
-                cg = rep.cgImage
-            }
-            w.orderOut(nil)
+    /// The real window, offscreen, drawn with its frame view so the traffic lights show.
+    @MainActor private static func writeWindow(_ model: SettingsModel, look: Look, to url: URL) {
+        let w = makeWindow(model: model, look: look)
+        w.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+        w.orderFrontRegardless()
+        settle(w.contentView!)
+        save(w.contentView!.superview!, to: url)
+        w.orderOut(nil)
+    }
+
+    @MainActor private static func writeView<V: View>(_ view: V, size: CGSize, look: Look, to url: URL) {
+        let w = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: size.width, height: size.height),
+                         styleMask: [.borderless], backing: .buffered, defer: false)
+        applyLook(look, to: w)
+        let host = NSHostingView(rootView: view)
+        host.frame = NSRect(origin: .zero, size: size)
+        w.contentView = host
+        w.orderFrontRegardless()
+        settle(host)
+        save(host, to: url)
+        w.orderOut(nil)
+    }
+
+    @MainActor private static func settle(_ v: NSView) {
+        for _ in 0..<5 {
+            v.layoutSubtreeIfNeeded()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.08))
         }
-        guard let cg, let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else {
+    }
+
+    @MainActor private static func save(_ v: NSView, to url: URL) {
+        guard let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+        v.cacheDisplay(in: v.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]) else {
             print("SETTINGSRENDER failed \(url.lastPathComponent)"); return
         }
         try? png.write(to: url)
@@ -259,22 +326,24 @@ private final class SettingsNSWindow: NSWindow {
 // MARK: - Root
 
 struct SettingsRootView: View {
-    static let sidebarWidth: CGFloat = 215
+    static let sidebarWidth: CGFloat = 178
     @ObservedObject var model: SettingsModel
 
     var body: some View {
-        HStack(spacing: 0) {
-            SettingsSidebar(model: model)
-                .frame(width: Self.sidebarWidth)
-            Divider().ignoresSafeArea()
-            SettingsDetail(section: model.selected,
-                           // Filter rows when any row matches; a section-name-only match shows it whole.
-                           query: model.selected.rowTitles.contains { SettingsSearch.matches($0, model.query) }
-                               ? model.query : "")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        PaletteReader { p in
+            HStack(spacing: 0) {
+                SettingsSidebar(model: model)
+                    .frame(width: Self.sidebarWidth)
+                p.divider.frame(width: 1)
+                SettingsDetail(section: model.selected,
+                               // Filter rows when any row matches; a section-name-only match shows it whole.
+                               query: model.selected.rowTitles.contains { SettingsSearch.matches($0, model.query) }
+                                   ? model.query : "")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .ignoresSafeArea()
+            .frame(minWidth: SettingsWindowController.minSize.width, minHeight: SettingsWindowController.minSize.height)
         }
-        .ignoresSafeArea()
-        .frame(minWidth: SettingsWindowController.minSize.width, minHeight: SettingsWindowController.minSize.height)
     }
 }
 
@@ -286,151 +355,252 @@ struct SettingsSidebar: View {
     private var visible: [SettingsSection] { SettingsSection.allCases.filter { $0.matches(model.query) } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Color.clear.frame(height: 40)   // traffic lights
-            searchField
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 2) {
-                    ForEach(visible) { s in item(s) }
-                    if visible.isEmpty {
-                        Text("No Results")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .padding(.top, 20)
+        PaletteReader { p in
+            VStack(alignment: .leading, spacing: 0) {
+                Color.clear.frame(height: 57)   // traffic lights
+                searchField(p)
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        ForEach(Array(SettingsSection.groups.enumerated()), id: \.offset) { _, group in
+                            let shown = group.1.filter(visible.contains)
+                            if !shown.isEmpty {
+                                if let header = group.0 {
+                                    Text(header)
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(p.groupHeader)
+                                        .padding(.leading, 10)
+                                        .padding(.top, 14)
+                                        .padding(.bottom, -2)
+                                }
+                                ForEach(shown) { item($0, p) }
+                            }
+                        }
+                        if visible.isEmpty {
+                            Text("No Results")
+                                .font(.system(size: 13))
+                                .foregroundStyle(p.footnote)
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 20)
+                        }
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 11)
+                    .padding(.bottom, 16)
                 }
-                .padding(.horizontal, 10)
             }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background(p.sidebar)
         }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(SidebarMaterial().ignoresSafeArea())
         .onChange(of: model.query) { _ in
             if !visible.contains(model.selected), let first = visible.first { model.selected = first }
         }
     }
 
-    private var searchField: some View {
-        HStack(spacing: 5) {
+    private func searchField(_ p: SettingsPalette) -> some View {
+        HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(p.footnote)
             TextField("Search", text: $model.query)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .font(.system(size: 14))
             if !model.query.isEmpty {
                 Button { model.query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(p.footnote)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 7)
-        .frame(height: 28)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.07)))
-        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 11)
+        .frame(height: 30)
+        .background(Capsule().fill(p.field))
+        .padding(.horizontal, 16)
     }
 
-    private func item(_ s: SettingsSection) -> some View {
+    private func item(_ s: SettingsSection, _ p: SettingsPalette) -> some View {
         let on = s == model.selected
         return Button { model.selected = s } label: {
-            HStack(spacing: 8) {
-                SettingsTile(symbol: s.symbol, color: s.color)
+            HStack(spacing: 8.5) {
+                SettingsTile(symbol: s.symbol)
                 Text(s.title)
-                    .font(.system(size: 13))
-                    .foregroundStyle(on ? Color.white : Color.primary)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(p.text)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 6)
-            .frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(on ? Color.accentColor : Color.clear))
+            .padding(.horizontal, 6.5)
+            .frame(height: 43)
+            .background(RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .fill(on ? p.selection : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 }
 
-/// System Settings' coloured squircle icon.
+/// Dark rounded-square tile with a hairline border and a white monochrome glyph.
 struct SettingsTile: View {
     let symbol: String
-    let color: Color
-    var size: CGFloat = 22
+    var size: CGFloat = 30
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
-            .fill(LinearGradient(colors: [color.opacity(0.9), color], startPoint: .top, endPoint: .bottom))
-            .overlay(RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.15), lineWidth: 0.5))
-            .frame(width: size, height: size)
-            .overlay(Image(systemName: symbol)
-                .font(.system(size: size * 0.5, weight: .semibold))
-                .foregroundColor(.white))
+        PaletteReader { p in
+            RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
+                .fill(p.tile)
+                .overlay(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
+                    .strokeBorder(p.tileBorder, lineWidth: 1))
+                .frame(width: size, height: size)
+                .overlay(Image(systemName: symbol)
+                    .font(.system(size: size * 0.45, weight: .semibold))
+                    .foregroundStyle(p.glyph))
+        }
     }
 }
 
-private struct SidebarMaterial: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.material = .sidebar
-        v.blendingMode = .behindWindow
-        v.state = .followsWindowActiveState
-        return v
+// MARK: - Controls
+
+/// Wide monochrome switch: a pill knob in a capsule track.
+struct SettingsSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PaletteReader { p in
+            Capsule()
+                .fill(configuration.isOn ? p.trackOn : p.trackOff)
+                .frame(width: 54, height: 24)
+                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                    Capsule().fill(Color.white)
+                        .frame(width: 32, height: 20)
+                        .shadow(color: .black.opacity(0.18), radius: 1, y: 0.5)
+                        .padding(2)
+                }
+                .animation(.spring(response: 0.25, dampingFraction: 0.8), value: configuration.isOn)
+                .contentShape(Capsule())
+                .onTapGesture { configuration.isOn.toggle() }
+                .accessibilityElement()
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel(Text("\(configuration.isOn ? "On" : "Off")"))
+        }
     }
-    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
+}
+
+/// Pop-up menu drawn as plain text + a chevron on the right.
+struct SettingsMenu: View {
+    let options: [(id: String, title: String)]
+    @Binding var selection: String
+
+    var body: some View {
+        PaletteReader { p in
+            Menu {
+                ForEach(options, id: \.id) { o in
+                    Button { selection = o.id } label: {
+                        if o.id == selection { Label(o.title, systemImage: "checkmark") } else { Text(o.title) }
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(options.first { $0.id == selection }?.title ?? selection)
+                        .font(.system(size: 15, weight: .medium))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .foregroundStyle(p.text)
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+        }
+    }
+}
+
+/// Small capsule button, the same shape as the value capsules.
+struct SettingsCapsuleButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PaletteReader { p in
+            configuration.label
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(p.text)
+                .padding(.horizontal, 14)
+                .frame(height: 26)
+                .background(Capsule().fill(p.capsule))
+                .overlay(Capsule().strokeBorder(p.capsuleBorder, lineWidth: 0.5))
+                .opacity(configuration.isPressed ? 0.7 : 1)
+        }
+    }
 }
 
 // MARK: - Rows
 
-/// Title + one-line description on the left, the control on the right.
+/// One card row: title on the left, the control on the right, separator above.
 struct SettingRow<Control: View>: View {
     @Environment(\.settingsQuery) private var query
+    @Environment(\.isEnabled) private var enabled
     let title: String
-    let detail: String?
+    var icon: String? = nil
     let control: Control
 
-    init(_ title: String, _ detail: String? = nil, @ViewBuilder control: () -> Control) {
-        self.title = title; self.detail = detail; self.control = control()
+    init(_ title: String, icon: String? = nil, @ViewBuilder control: () -> Control) {
+        self.title = title; self.icon = icon; self.control = control()
     }
 
     var body: some View {
         if SettingsSearch.matches(title, query) {
-            HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 13))
-                    if let detail {
-                        Text(detail)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+            PaletteReader { p in
+                HStack(spacing: 12) {
+                    if let icon {
+                        Image(systemName: icon)
+                            .font(.system(size: 16, weight: .regular))
+                            .foregroundStyle(p.text)
+                            .frame(width: 22)
                     }
+                    Text(title)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(p.text)
+                        .lineLimit(1)
+                    Spacer(minLength: 12)
+                    control
                 }
-                Spacer(minLength: 12)
-                control
+                .opacity(enabled ? 1 : 0.4)
+                .padding(.horizontal, 20)
+                .frame(height: 53)
+                .overlay(alignment: .top) { p.separator.frame(height: 0.5).padding(.horizontal, 20) }
             }
-            .padding(.vertical, 1)
         }
     }
 }
 
 struct ToggleRow: View {
     let title: String
-    let detail: String?
     @Binding var isOn: Bool
 
-    init(_ title: String, _ detail: String? = nil, isOn: Binding<Bool>) {
-        self.title = title; self.detail = detail; _isOn = isOn
-    }
+    init(_ title: String, isOn: Binding<Bool>) { self.title = title; _isOn = isOn }
 
     var body: some View {
-        SettingRow(title, detail) {
-            Toggle(title, isOn: $isOn).toggleStyle(.switch).labelsHidden().controlSize(.small)
+        SettingRow(title) {
+            Toggle(title, isOn: $isOn).toggleStyle(SettingsSwitchStyle()).labelsHidden()
         }
     }
 }
 
-/// A grouped card that disappears when a search hides all of its rows.
+/// Grey value text beside a row's control.
+private struct ValueText: View {
+    let text: String
+    var mono = false
+    var body: some View {
+        PaletteReader { p in
+            Text(text)
+                .font(mono ? .system(size: 17, weight: .semibold, design: .monospaced) : .system(size: 14))
+                .foregroundStyle(mono ? p.text : p.footnote)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+        }
+    }
+}
+
+/// Small grey label, a rounded card of rows, an optional centred footnote.
+/// Disappears when a search hides all of its rows.
 struct SettingsGroup<Content: View>: View {
     @Environment(\.settingsQuery) private var query
     let titles: [String]
@@ -440,16 +610,30 @@ struct SettingsGroup<Content: View>: View {
 
     var body: some View {
         if titles.contains(where: { SettingsSearch.matches($0, query) }) {
-            Section {
-                content
-            } header: {
-                if let header { Text(header) }
-            } footer: {
-                if let footer, query.isEmpty {
-                    Text(footer)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+            PaletteReader { p in
+                VStack(alignment: .leading, spacing: 9) {
+                    if let header {
+                        Text(header)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(p.label)
+                            .padding(.leading, 20)
+                    }
+                    VStack(spacing: 0) { content }
+                        .padding(.top, -0.5)   // hides the first row's separator
+                        .padding(.vertical, 2)
+                        .frame(maxWidth: .infinity)
+                        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(p.card))
+                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(p.cardBorder, lineWidth: 0.5))
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    if let footer, query.isEmpty {
+                        Text(footer)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(p.footnote)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity)
+                            .padding(.horizontal, 16)
+                    }
                 }
             }
         }
@@ -461,33 +645,52 @@ struct SettingsGroup<Content: View>: View {
 struct SettingsDetail: View {
     let section: SettingsSection
     var query: String = ""
+    var scrolls = true
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(section.title).font(.system(size: 15, weight: .semibold))
-                Spacer()
+        PaletteReader { p in
+            Group {
+                if scrolls { ScrollView { page(p) } } else { page(p) }
             }
-            .padding(.horizontal, 20)
-            .frame(height: 52)
-            Divider()
-            Form { content }
-                .formStyle(.grouped)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(p.window)
+        }
+    }
+
+    private func page(_ p: SettingsPalette) -> some View {
+        VStack(alignment: .leading, spacing: 24) {
+            HStack(spacing: 11) {
+                Image(systemName: section.headerSymbol)
+                    .font(.system(size: 22, weight: .regular))
+                    .frame(width: 26)
+                Text(section.title).font(.system(size: 24, weight: .bold))
+            }
+            .foregroundStyle(p.text)
+            .padding(.leading, 1)
+            .frame(height: 46)
+            .padding(.top, 46)
+            .padding(.bottom, 6)
+            content
                 .environment(\.settingsQuery, query)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .padding(.horizontal, 20)
+        .padding(.bottom, 28)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private var content: some View {
         switch section {
         case .general: GeneralSettings()
-        case .music: MusicSettings()
+        case .media: MediaSettings()
         case .lockScreen: LockScreenSettings()
+        case .sensory: SensorySettings()
+        case .battery: BatterySettings()
+        case .focus: FocusSettings()
+        case .weather: WeatherSettings()
         case .notifications: NotificationSettings()
         case .portal: PortalSettings()
-        case .weather: WeatherFocusSettings()
         case .shelf: ShelfSettings()
-        case .display: DisplaySettings()
         case .about: AboutSettings()
         }
     }
@@ -503,63 +706,97 @@ private func openPrivacy(_ anchor: String) {
     }
 }
 
-private struct GeneralSettings: View {
-    @ObservedObject private var prefs = Prefs.shared
+/// The Mac user's account picture and full name.
+private enum MacUser {
+    static let name: String = { let n = NSFullUserName(); return n.isEmpty ? NSUserName() : n }()
+    static let picture: NSImage? = CBIdentity(name: NSUserName(), authority: .default())?.image
+}
+
+/// Centred avatar + name + grey subtitle at the top of a page.
+private struct ProfileHeader: View {
+    @Environment(\.settingsQuery) private var query
+    let image: NSImage?
+    let title: String
+    let subtitle: String
+    var square = false
 
     var body: some View {
-        SettingsGroup(titles: ["Look", "Hide Notch", "Show Island On"]) {
-            SettingRow("Look", "How the open island is drawn.") {
-                Picker("Look", selection: $prefs.look) {
-                    ForEach(Look.allCases) { Text($0.title).tag($0.rawValue) }
+        if query.isEmpty {
+            PaletteReader { p in
+                VStack(spacing: 0) {
+                    Group {
+                        if let image {
+                            Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                        } else {
+                            ZStack {
+                                Color(white: 0.82)
+                                Image(systemName: "person.fill")
+                                    .font(.system(size: 42))
+                                    .foregroundStyle(Color(white: 0.55))
+                            }
+                        }
+                    }
+                    .frame(width: 84, height: 84)
+                    .clipShape(square ? AnyShape(RoundedRectangle(cornerRadius: 19, style: .continuous)) : AnyShape(Circle()))
+                    .padding(.bottom, 14)
+                    Text(title)
+                        .font(.system(size: 19.5, weight: .bold))
+                        .foregroundStyle(p.text)
+                    Text(subtitle)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(p.subtitle)
+                        .padding(.top, 4)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-            }
-            ToggleRow("Hide Notch", "Switch the island off. Press \u{2303}\u{2325}\u{2318}N from any app to toggle.",
-                      isOn: $prefs.notchHidden)
-            SettingRow("Show Island On", "Which display the island lives on.") {
-                Picker("Show Island On", selection: $prefs.islandScreen) {
-                    ForEach(IslandScreen.choices, id: \.id) { Text($0.title).tag($0.id) }
-                }
-                .labelsHidden()
-                .fixedSize()
-            }
-        }
-        SettingsGroup(titles: ["Open at Login", "Haptic Feedback"]) {
-            ToggleRow("Open at Login", "Start My Notch when you log in.", isOn: $prefs.launchAtLogin)
-            ToggleRow("Haptic Feedback", "A light tap on the trackpad when the island opens.", isOn: $prefs.haptics)
-        }
-        SettingsGroup(titles: ["Install Updates Automatically", "Check for Updates"]) {
-            ToggleRow("Install Updates Automatically", "Download and install new versions in the background.",
-                      isOn: $prefs.autoUpdate)
-            SettingRow("Check for Updates", "You have version \(appVersion).") {
-                Button("Check Now") { Updater.shared.checkNow() }
-            }
-        }
-        SettingsGroup(titles: ["Run Setup Again"]) {
-            SettingRow("Run Setup Again", "Walk through permissions and the first-run tour.") {
-                Button("Run Setup\u{2026}") { Onboarding.shared.show() }
+                .frame(maxWidth: .infinity)
+                .padding(.top, -6)
+                .padding(.bottom, 14)
             }
         }
     }
 }
 
-private struct MusicSettings: View {
+private struct GeneralSettings: View {
     @ObservedObject private var prefs = Prefs.shared
 
     var body: some View {
-        SettingsGroup(titles: ["Music in the Notch", "Lyrics", "Real Audio Visualizer"],
-                      footer: "To switch speakers or AirPods, use the AirPlay button in the notch's Music tab.") {
-            ToggleRow("Music in the Notch", "Album art and a visualizer around the notch while music plays.",
-                      isOn: $prefs.musicIsland)
-            ToggleRow("Lyrics", "Time-synced lyrics in the Music tab and on the lock screen.", isOn: $prefs.lyrics)
-            ToggleRow("Real Audio Visualizer", "Bars follow the actual sound instead of a loop.",
-                      isOn: $prefs.realVisualizer)
+        ProfileHeader(image: MacUser.picture, title: MacUser.name, subtitle: "My Notch \(appVersion)")
+        SettingsGroup(titles: ["Open at Login"]) {
+            ToggleRow("Open at Login", isOn: $prefs.launchAtLogin)
         }
-        SettingsGroup(titles: ["Vinyl Record", "Scratch Sound"]) {
-            ToggleRow("Vinyl Record", "A spinning record instead of flat album art.", isOn: $prefs.vinyl)
-            ToggleRow("Scratch Sound", "A record scratch when you drag the vinyl.", isOn: $prefs.scratchSound)
+        SettingsGroup(titles: ["Show Island On"], header: "Display",
+                      footer: "Choose which screen shows the island.") {
+            SettingRow("Show Island On", icon: "display") {
+                SettingsMenu(options: IslandScreen.choices, selection: $prefs.islandScreen)
+            }
+        }
+        SettingsGroup(titles: ["Hide Notch", "Rounded Screen Corners"], header: "Visibility",
+                      footer: "Press \u{2303}\u{2325}\u{2318}N in any app to hide or show the island.") {
+            ToggleRow("Hide Notch", isOn: $prefs.notchHidden)
+            ToggleRow("Rounded Screen Corners", isOn: $prefs.roundedCorners)
+        }
+        SettingsGroup(titles: ["Look"], header: "Appearance",
+                      footer: "How the open island is drawn.") {
+            SettingRow("Look") {
+                SettingsMenu(options: Look.allCases.map { (id: $0.rawValue, title: $0.title) }, selection: $prefs.look)
+            }
+        }
+    }
+}
+
+private struct MediaSettings: View {
+    @ObservedObject private var prefs = Prefs.shared
+
+    var body: some View {
+        SettingsGroup(titles: ["Music in the Notch", "Lyrics", "Real Audio Visualizer"], header: "Now Playing",
+                      footer: "To switch speakers or AirPods, use the AirPlay button in the notch's Music tab.") {
+            ToggleRow("Music in the Notch", isOn: $prefs.musicIsland)
+            ToggleRow("Lyrics", isOn: $prefs.lyrics)
+            ToggleRow("Real Audio Visualizer", isOn: $prefs.realVisualizer)
+        }
+        SettingsGroup(titles: ["Vinyl Record", "Scratch Sound"], header: "Vinyl",
+                      footer: "A spinning record instead of flat album art. Drag it to scratch.") {
+            ToggleRow("Vinyl Record", isOn: $prefs.vinyl)
+            ToggleRow("Scratch Sound", isOn: $prefs.scratchSound)
                 .disabled(!prefs.vinyl)
         }
     }
@@ -569,65 +806,121 @@ private struct LockScreenSettings: View {
     @ObservedObject private var prefs = Prefs.shared
 
     var body: some View {
-        SettingsGroup(titles: ["Music on Lock Screen", "Full-Screen Album Art"]) {
-            ToggleRow("Music on Lock Screen", "A Now Playing card on the lock screen.", isOn: $prefs.lockScreenMusic)
-            ToggleRow("Full-Screen Album Art", "The artwork fills the lock screen behind the player.",
-                      isOn: $prefs.lockScreenFullArt)
+        SettingsGroup(titles: ["Music on Lock Screen", "Full-Screen Album Art"],
+                      footer: "A Now Playing card on the lock screen, with the artwork filling the screen behind it if you like.") {
+            ToggleRow("Music on Lock Screen", isOn: $prefs.lockScreenMusic)
+            ToggleRow("Full-Screen Album Art", isOn: $prefs.lockScreenFullArt)
                 .disabled(!prefs.lockScreenMusic)
         }
     }
 }
 
-private struct NotificationSettings: View {
+private struct SensorySettings: View {
     @ObservedObject private var prefs = Prefs.shared
     @ObservedObject private var hud = HUDStatus.shared
-    @State private var hooksReady = HookInstaller.allInstalled
-    @State private var hookMessage: String?
 
     var body: some View {
-        SettingsGroup(titles: ["Device & Wi-Fi Alerts", "Listening Mode Alerts"]) {
-            ToggleRow("Device & Wi-Fi Alerts", "Chargers, USB drives, Bluetooth devices and Wi-Fi drops.",
-                      isOn: $prefs.deviceAlerts)
-            ToggleRow("Listening Mode Alerts", "When AirPods switch Noise Cancellation, Transparency or Adaptive.",
-                      isOn: $prefs.listeningModeAlerts)
-        }
-        SettingsGroup(titles: ["Notifications in Notch", "Hide Corner Banners"]) {
-            ToggleRow("Notifications in Notch", "Other apps' notifications drop out of the notch.",
-                      isOn: $prefs.notificationsInNotch)
-            ToggleRow("Hide Corner Banners", "Hide the macOS banner in the corner while it shows in the notch.",
-                      isOn: $prefs.hideSystemBanners)
-                .disabled(!prefs.notificationsInNotch)
-        }
-        SettingsGroup(titles: ["Claude Code Pop-ups", "Codex Pop-ups", "Pop-up Setup"]) {
-            ToggleRow("Claude Code Pop-ups", "A pop-up when a Claude Code conversation finishes.",
-                      isOn: $prefs.claudePopups)
-            ToggleRow("Codex Pop-ups", "A pop-up when a Codex task finishes.", isOn: $prefs.codexPopups)
-            SettingRow("Pop-up Setup", hooksReady ? "Claude Code and Codex are connected."
-                       : (hookMessage ?? "One-time setup so Claude Code and Codex can reach the notch.")) {
-                if hooksReady {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                } else {
-                    Button("Set Up") {
-                        hookMessage = HookInstaller.install()
-                        hooksReady = HookInstaller.allInstalled
-                    }
-                }
-            }
-        }
-        SettingsGroup(titles: ["Volume & Brightness in Notch", "Accessibility"]) {
-            ToggleRow("Volume & Brightness in Notch",
-                      prefs.systemHUD ? "Replaces Apple's volume and brightness pop-ups."
-                                      : "Using Apple's original volume and brightness pop-ups.",
-                      isOn: $prefs.systemHUD)
-            SettingRow("Accessibility", hud.trusted ? "Allowed. My Notch can replace the system pop-ups."
-                                                    : "Needed to replace the system pop-ups.") {
+        SettingsGroup(titles: ["Volume & Brightness in Notch", "Accessibility"], header: "System HUD",
+                      footer: prefs.systemHUD ? "Replaces Apple's volume and brightness pop-ups. Needs Accessibility."
+                                              : "Using Apple's original volume and brightness pop-ups.") {
+            ToggleRow("Volume & Brightness in Notch", isOn: $prefs.systemHUD)
+            SettingRow("Accessibility") {
                 if hud.trusted {
+                    ValueText(text: "Allowed")
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                 } else {
                     Button("Allow\u{2026}") {
                         SystemHUD.shared.requestAccess()
                         openPrivacy("Privacy_Accessibility")
                     }
+                    .buttonStyle(SettingsCapsuleButtonStyle())
+                }
+            }
+        }
+        SettingsGroup(titles: ["Haptic Feedback"], header: "Haptics",
+                      footer: "A light tap on the trackpad when the island opens.") {
+            ToggleRow("Haptic Feedback", isOn: $prefs.haptics)
+        }
+    }
+}
+
+private struct BatterySettings: View {
+    @ObservedObject private var prefs = Prefs.shared
+
+    var body: some View {
+        SettingsGroup(titles: ["Device & Wi-Fi Alerts"], header: "Devices",
+                      footer: "Chargers, USB drives, Bluetooth devices and Wi-Fi drops.") {
+            ToggleRow("Device & Wi-Fi Alerts", isOn: $prefs.deviceAlerts)
+        }
+        SettingsGroup(titles: ["Listening Mode Alerts"], header: "AirPods",
+                      footer: "When AirPods switch Noise Cancellation, Transparency or Adaptive.") {
+            ToggleRow("Listening Mode Alerts", isOn: $prefs.listeningModeAlerts)
+        }
+    }
+}
+
+private struct FocusSettings: View {
+    @ObservedObject private var prefs = Prefs.shared
+
+    var body: some View {
+        SettingsGroup(titles: ["Focus in Notch", "Full Disk Access"],
+                      footer: "Focus is read from macOS's Focus files, which needs Full Disk Access for My Notch. Without it the Focus symbol stays hidden.") {
+            ToggleRow("Focus in Notch", isOn: $prefs.focusInNotch)
+            SettingRow("Full Disk Access") {
+                Button("Open\u{2026}") { openPrivacy("Privacy_AllFiles") }
+                    .buttonStyle(SettingsCapsuleButtonStyle())
+            }
+        }
+    }
+}
+
+private struct WeatherSettings: View {
+    @ObservedObject private var prefs = Prefs.shared
+    @AppStorage("weatherCity") private var city: String?
+
+    var body: some View {
+        SettingsGroup(titles: ["Weather", "Big Weather Page", "Location"],
+                      footer: "Today's weather in the Calendar tab. The big page opens on a full forecast instead of one line.") {
+            ToggleRow("Weather", isOn: $prefs.weather)
+            ToggleRow("Big Weather Page", isOn: $prefs.weatherAltLayout)
+                .disabled(!prefs.weather)
+            SettingRow("Location") {
+                ValueText(text: city ?? "Current Location")
+                Button("Change\u{2026}") { Weather.shared.promptForCity() }
+                    .buttonStyle(SettingsCapsuleButtonStyle())
+            }
+            .disabled(!prefs.weather)
+        }
+    }
+}
+
+private struct NotificationSettings: View {
+    @ObservedObject private var prefs = Prefs.shared
+    @State private var hooksReady = HookInstaller.allInstalled
+    @State private var hookMessage: String?
+
+    var body: some View {
+        SettingsGroup(titles: ["Notifications in Notch", "Hide Corner Banners"], header: "Notifications",
+                      footer: "Other apps' notifications drop out of the notch; the corner banner can stay hidden.") {
+            ToggleRow("Notifications in Notch", isOn: $prefs.notificationsInNotch)
+            ToggleRow("Hide Corner Banners", isOn: $prefs.hideSystemBanners)
+                .disabled(!prefs.notificationsInNotch)
+        }
+        SettingsGroup(titles: ["Claude Code Pop-ups", "Codex Pop-ups", "Pop-up Setup"], header: "Pop-ups",
+                      footer: hooksReady ? "A pop-up when a Claude Code conversation or Codex task finishes."
+                                         : (hookMessage ?? "One-time setup so Claude Code and Codex can reach the notch.")) {
+            ToggleRow("Claude Code Pop-ups", isOn: $prefs.claudePopups)
+            ToggleRow("Codex Pop-ups", isOn: $prefs.codexPopups)
+            SettingRow("Pop-up Setup") {
+                if hooksReady {
+                    ValueText(text: "Connected")
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                } else {
+                    Button("Set Up") {
+                        hookMessage = HookInstaller.install()
+                        hooksReady = HookInstaller.allInstalled
+                    }
+                    .buttonStyle(SettingsCapsuleButtonStyle())
                 }
             }
         }
@@ -638,73 +931,41 @@ private struct PortalSettings: View {
     @ObservedObject private var prefs = Prefs.shared
     @ObservedObject private var portal = PortalReceiver.shared
 
-    private static let styles: [(PortalStyle, String)] = [
-        (.rainbow, "Rainbow"), (.plane, "Paper Plane"), (.volcano, "Volcano"), (.glide, "Glide"),
+    private static let styles: [(id: String, title: String)] = [
+        (PortalStyle.rainbow.rawValue, "Rainbow"), (PortalStyle.plane.rawValue, "Paper Plane"),
+        (PortalStyle.volcano.rawValue, "Volcano"), (PortalStyle.glide.rawValue, "Glide"),
     ]
 
     var body: some View {
         SettingsGroup(titles: ["iPhone Portal", "Pairing Code"],
-                      footer: "Get Portal on your iPhone, or Portal for Windows on a PC, on the same Wi-Fi, then type the pairing code once. Each code works one time.") {
-            ToggleRow("iPhone Portal", "Throw photos, files and text from your iPhone onto this Mac.", isOn: $prefs.portal)
+                      footer: portal.connectedName.map { "Connected to \($0)." }
+                          ?? "Get Portal on your iPhone, or Portal for Windows on a PC, on the same Wi-Fi, then type the pairing code once. Each code works one time.") {
+            ToggleRow("iPhone Portal", isOn: $prefs.portal)
             if prefs.portal {
-                SettingRow("Pairing Code", portal.connectedName.map { "Connected to \($0)." }
-                           ?? "Type this in Portal to pair a new device.") {
-                    Text(portal.pairCode)
-                        .font(.system(size: 17, weight: .semibold, design: .monospaced))
-                        .textSelection(.enabled)
-                }
+                SettingRow("Pairing Code") { ValueText(text: portal.pairCode, mono: true) }
             }
         }
         if prefs.portal {
             SettingsGroup(titles: ["Paired Devices"], header: "Paired Devices") {
                 if portal.pairedNames.isEmpty {
-                    SettingRow("Paired Devices", "Nothing paired yet.") { EmptyView() }
+                    SettingRow("Paired Devices") { ValueText(text: "None yet") }
                 }
                 ForEach(portal.pairedNames.sorted(by: { $0.value < $1.value }), id: \.key) { id, name in
-                    SettingRow(name) {
+                    SettingRow(name, icon: "iphone") {
                         Button("Forget") { portal.forget(id) }
+                            .buttonStyle(SettingsCapsuleButtonStyle())
                     }
                     .environment(\.settingsQuery, "")
                 }
             }
         }
-        SettingsGroup(titles: ["Animate AirDrops", "AirDrop Landing Style"], header: "AirDrop") {
-            ToggleRow("Animate AirDrops", "Files AirDropped to this Mac land with the Portal animation.",
-                      isOn: $prefs.airDropLanding)
-            SettingRow("AirDrop Landing Style", "How AirDropped files fly in.") {
-                Picker("AirDrop Landing Style", selection: $prefs.airDropStyle) {
-                    ForEach(Self.styles, id: \.0) { Text($0.1).tag($0.0.rawValue) }
-                }
-                .labelsHidden()
-                .fixedSize()
+        SettingsGroup(titles: ["Animate AirDrops", "AirDrop Landing Style"], header: "AirDrop",
+                      footer: "Files AirDropped to this Mac land with the Portal animation.") {
+            ToggleRow("Animate AirDrops", isOn: $prefs.airDropLanding)
+            SettingRow("AirDrop Landing Style") {
+                SettingsMenu(options: Self.styles, selection: $prefs.airDropStyle)
             }
             .disabled(!prefs.airDropLanding)
-        }
-    }
-}
-
-private struct WeatherFocusSettings: View {
-    @ObservedObject private var prefs = Prefs.shared
-    @AppStorage("weatherCity") private var city: String?
-
-    var body: some View {
-        SettingsGroup(titles: ["Weather", "Big Weather Page", "Location"], header: "Weather") {
-            ToggleRow("Weather", "Today's weather in the Calendar tab.", isOn: $prefs.weather)
-            ToggleRow("Big Weather Page", "Open on a full weather page instead of one line.",
-                      isOn: $prefs.weatherAltLayout)
-                .disabled(!prefs.weather)
-            SettingRow("Location", city ?? "This Mac's current location.") {
-                Button("Change\u{2026}") { Weather.shared.promptForCity() }
-            }
-            .disabled(!prefs.weather)
-        }
-        SettingsGroup(titles: ["Focus in Notch"], header: "Focus",
-                      footer: "Focus is read from macOS's Focus files, which needs Full Disk Access for My Notch. Without it the Focus symbol stays hidden.") {
-            ToggleRow("Focus in Notch", "Show the active Focus beside the notch.", isOn: $prefs.focusInNotch)
-            SettingRow("Full Disk Access", "Privacy & Security \u{203A} Full Disk Access.") {
-                Button("Open\u{2026}") { openPrivacy("Privacy_AllFiles") }
-            }
-            .environment(\.settingsQuery, "")
         }
     }
 }
@@ -714,52 +975,44 @@ private struct ShelfSettings: View {
     @ObservedObject private var shelf = ShelfController.shared
 
     var body: some View {
-        SettingsGroup(titles: ["Open Tray on Hover", "Tray"]) {
-            ToggleRow("Open Tray on Hover", "When the tray holds files, hovering the notch opens it.",
-                      isOn: $prefs.shelfAutoOpen)
-            SettingRow("Tray", shelf.items.isEmpty ? "The tray is empty."
-                       : "^[\(shelf.items.count) file](inflect: true) in the tray.") {
+        SettingsGroup(titles: ["Open Tray on Hover", "Tray"],
+                      footer: "When the tray holds files, hovering the notch opens it.") {
+            ToggleRow("Open Tray on Hover", isOn: $prefs.shelfAutoOpen)
+            SettingRow("Tray") {
+                ValueText(text: shelf.items.isEmpty ? "Empty" : "^[\(shelf.items.count) file](inflect: true)")
                 Button("Empty Tray") { shelf.clear() }
+                    .buttonStyle(SettingsCapsuleButtonStyle())
                     .disabled(shelf.items.isEmpty)
             }
         }
     }
 }
 
-private struct DisplaySettings: View {
+private struct AboutSettings: View {
     @ObservedObject private var prefs = Prefs.shared
 
     var body: some View {
-        SettingsGroup(titles: ["Rounded Screen Corners"]) {
-            ToggleRow("Rounded Screen Corners", "Round the bottom corners of the screen to match the top.",
-                      isOn: $prefs.roundedCorners)
-        }
-    }
-}
-
-private struct AboutSettings: View {
-    @Environment(\.settingsQuery) private var query
-
-    var body: some View {
-        if query.isEmpty {
-            Section {
-                VStack(spacing: 6) {
-                    Image(nsImage: NSApp.applicationIconImage)
-                        .resizable()
-                        .frame(width: 72, height: 72)
-                    Text("My Notch").font(.system(size: 17, weight: .semibold))
-                    Text("Version \(appVersion)").font(.system(size: 12)).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
+        ProfileHeader(image: NSApp.applicationIconImage, title: "My Notch", subtitle: "Version \(appVersion)", square: true)
+        SettingsGroup(titles: ["Install Updates Automatically", "Check for Updates"], header: "Updates",
+                      footer: "New versions download and install in the background.") {
+            ToggleRow("Install Updates Automatically", isOn: $prefs.autoUpdate)
+            SettingRow("Check for Updates") {
+                Button("Check Now") { Updater.shared.checkNow() }
+                    .buttonStyle(SettingsCapsuleButtonStyle())
             }
         }
-        SettingsGroup(titles: ["GitHub", "Quit My Notch"]) {
-            SettingRow("GitHub", "Source, releases and issues.") {
-                Link("Open", destination: URL(string: "https://github.com/\(Updater.repo)")!)
+        SettingsGroup(titles: ["GitHub", "Run Setup Again", "Quit My Notch"], header: "My Notch") {
+            SettingRow("GitHub") {
+                Button("Open") { NSWorkspace.shared.open(URL(string: "https://github.com/\(Updater.repo)")!) }
+                    .buttonStyle(SettingsCapsuleButtonStyle())
             }
-            SettingRow("Quit My Notch", "The island goes away until you open the app again.") {
+            SettingRow("Run Setup Again") {
+                Button("Run Setup\u{2026}") { Onboarding.shared.show() }
+                    .buttonStyle(SettingsCapsuleButtonStyle())
+            }
+            SettingRow("Quit My Notch") {
                 Button("Quit") { NSApp.terminate(nil) }
+                    .buttonStyle(SettingsCapsuleButtonStyle())
             }
         }
     }
