@@ -215,11 +215,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DispatchQueue.global(qos: .utility).async { [weak self] in self?.syncLoginItem() }
         Updater.shared.checkInBackgroundIfDue()   // silent; speaks up only if there is news
         SystemHUD.shared.sync()                    // volume/brightness → island
+        // Portal + AirDrop first: SystemEvents' Bluetooth registration can wait on a
+        // permission prompt, and nothing after it starts until that's answered.
+        PortalReceiver.shared.sync()               // iPhone Portal → files land on the Mac
+        AirDropWatcher.shared.sync()               // AirDropped files get the Portal landing
         SystemEvents.shared.sync()                 // USB / Bluetooth / Wi-Fi / charger → notch
         NotificationMirror.shared.sync()           // other apps' notification banners → notch
         LockScreenMusic.shared.start()             // Now Playing card on the lock screen
         LyricsController.shared.sync()             // synced lyrics follow the playing track
-        PortalReceiver.shared.sync()               // iPhone Portal → files land on the Mac
         PortalSender.shared.sync()                 // …and Mac → iPhone while Portal is open there
         HookInstaller.refreshInstalledScripts()    // keep Claude/Codex pop-up scripts current
         FocusMonitor.shared.sync()                 // active Focus -> symbol + pop-up

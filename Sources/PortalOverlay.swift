@@ -150,10 +150,10 @@ final class PortalOverlay: ObservableObject {
                            sound: nil, badge: nil)
     }
 
-    func land(_ a: PortalArrival) {
+    func land(_ a: PortalArrival, from source: String? = nil) {
         let fl = startFlight(a, itemID: nil)
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.total) { [weak self] in
-            self?.finish(a, id: fl.id)
+            self?.finish(a, id: fl.id, from: source)
         }
     }
 
@@ -188,11 +188,11 @@ final class PortalOverlay: ObservableObject {
         return fl
     }
 
-    private func finish(_ a: PortalArrival, id: UUID) {
+    private func finish(_ a: PortalArrival, id: UUID, from source: String? = nil) {
         flights.removeAll { $0.id == id }
         thumbs[id] = nil; readyAt[id] = nil
         if flights.isEmpty && glow == 0 { panel?.orderOut(nil) }
-        let from = PortalReceiver.shared.connectedName ?? "iPhone"
+        let from = source ?? PortalReceiver.shared.connectedName ?? "iPhone"
         if let url = a.url {
             ShelfController.shared.add([url])
             Toasts.shared.show(title: "From \(from)", subtitle: url.lastPathComponent, icon: "iphone",

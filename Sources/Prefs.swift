@@ -33,6 +33,10 @@ final class Prefs: ObservableObject {
     @Published var focusInNotch: Bool { didSet { set(focusInNotch, "prefFocusInNotch"); FocusMonitor.shared.sync() } }
     @Published var roundedCorners: Bool { didSet { set(roundedCorners, "prefRoundedCorners"); ScreenCorners.shared.sync() } }
     /// Island look: "dark" (default), "light" or "glass". Theme.shared mirrors it.
+    /// Files AirDropped to this Mac get the Portal landing animation.
+    @Published var airDropLanding: Bool { didSet { set(airDropLanding, "prefAirDropLanding"); AirDropWatcher.shared.sync() } }
+    /// Landing style for AirDrops (rainbow / plane / volcano / glide).
+    @Published var airDropStyle: String { didSet { UserDefaults.standard.set(airDropStyle, forKey: "prefAirDropStyle") } }
     /// The island is switched off entirely (menu bar "Hide Notch", ⌃⌥⌘N).
     @Published var notchHidden: Bool {
         didSet { set(notchHidden, "prefNotchHidden"); NotificationCenter.default.post(name: .notchHiddenChanged, object: nil) }
@@ -95,6 +99,8 @@ final class Prefs: ObservableObject {
         focusInNotch     = flag("prefFocusInNotch")
         roundedCorners   = flag("prefRoundedCorners")
         look          = Theme.shared.look.rawValue   // stored value, or MYNOTCH_LOOK (not saved)
+        airDropLanding = flag("prefAirDropLanding")
+        airDropStyle = d.string(forKey: "prefAirDropStyle") ?? "rainbow"
         notchHidden = d.bool(forKey: "prefNotchHidden")
         realVisualizer      = flag("prefRealVisualizer")
         listeningModeAlerts = flag("prefListeningModeAlerts")

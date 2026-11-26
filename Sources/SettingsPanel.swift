@@ -175,6 +175,8 @@ struct SettingsPanel: View {
 
                     card {
                         row("iPhone Portal", "iphone.radiowaves.left.and.right", .cyan, $settings.portal)
+                        separator
+                        row("Animate AirDrops", "airplayaudio", .blue, $settings.airDropLanding)
                         if settings.portal {
                             separator
                             HStack(spacing: 10) {
