@@ -360,7 +360,10 @@ final class PortalSession {
                 continue
             }
             guard let nl = buffer.firstIndex(of: 0x0A) else {
-                if buffer.count > 64 << 10 { conn.cancel() }     // a header line is never this long
+                // A header line (including a meta's preview image) is never this
+                // long; anything bigger is garbage. Lines arrive in pieces over
+                // Wi-Fi, so this must allow a whole preview to accumulate.
+                if buffer.count > 2 << 20 { conn.cancel() }
                 return
             }
             let line = buffer[buffer.startIndex..<nl]

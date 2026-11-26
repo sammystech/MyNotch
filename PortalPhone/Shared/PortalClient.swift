@@ -241,10 +241,22 @@ final class PortalClient: ObservableObject {
     /// Small JPEG (≤ 360 px) of the card, so the receiver can draw it instantly.
     private static func preview(_ it: PortalItem) -> String? {
         guard let img = it.thumbnail else { return nil }
-        let scale = min(1, 360 / max(img.size.width, img.size.height))
-        let size = CGSize(width: img.size.width * scale, height: img.size.height * scale)
-        let small = UIGraphicsImageRenderer(size: size).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
-        return small.jpegData(compressionQuality: 0.6)?.base64EncodedString()
+        // Real pixels, not points: the default renderer uses the screen scale
+        // (3x), which made a "360 px" preview 1080 px and well over the size a
+        // receiver accepts for one line.
+        let px = CGSize(width: img.size.width * img.scale, height: img.size.height * img.scale)
+        let scale = min(1, 360 / max(px.width, px.height, 1))
+        let size = CGSize(width: max(1, (px.width * scale).rounded()), height: max(1, (px.height * scale).rounded()))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let small = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            img.draw(in: CGRect(origin: .zero, size: size))
+        }
+        // Keep it small whatever the photo looks like (≈ 48 KB of JPEG at most).
+        for q in [0.6, 0.45, 0.3] {
+            if let d = small.jpegData(compressionQuality: q), d.count <= 48_000 { return d.base64EncodedString() }
+        }
+        return nil
     }
 
     /// Sends every item. v2: release → metas → bodies pipelined, one ack per
