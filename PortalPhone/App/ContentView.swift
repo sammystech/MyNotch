@@ -5,23 +5,27 @@ import UniformTypeIdentifiers
 @main
 struct PortalApp: App {
     @StateObject private var client = PortalClient()
+    @StateObject private var inbox = PortalInbox()
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environmentObject(client)
+                .environmentObject(inbox)
                 .preferredColorScheme(.dark)
                 .onChange(of: phase) { _, p in
-                    if p == .active { client.start() } else if p == .background { client.stop() }
+                    if p == .active { client.start(); inbox.start() }
+                    else if p == .background { client.stop(); inbox.stop() }
                 }
-                .onAppear { client.start() }
+                .onAppear { client.start(); inbox.start() }
         }
     }
 }
 
 struct ContentView: View {
     @EnvironmentObject private var client: PortalClient
+    @EnvironmentObject private var inbox: PortalInbox
     @AppStorage("landingStyle") private var styleRaw = LandingStyle.rainbow.rawValue
     private var style: LandingStyle { LandingStyle(rawValue: styleRaw) ?? .rainbow }
     // The share extension and Shortcuts read the style from the shared store.
@@ -59,8 +63,18 @@ struct ContentView: View {
                 }
                 .padding(.horizontal, 20)
                 if landed { landedBadge.transition(.scale(scale: 0.6).combined(with: .opacity)) }
+                if let a = inbox.arrival {
+                    ArrivalView(arrival: a, height: geo.size.height * 0.46)
+                        .id(a.id)
+                        .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
+                                                removal: .move(edge: .top).combined(with: .opacity)))
+                        .zIndex(10)
+                }
             }
+            .animation(.spring(response: 0.55, dampingFraction: 0.7), value: inbox.arrival?.id)
         }
+        // A sheet covers the root, so the code shows from whichever is on top.
+        .inboxPairAlert(inbox, active: !pairingBinding.wrappedValue)
         .photosPicker(isPresented: $showPhotos, selection: $photoPicks, maxSelectionCount: 50,
                       selectionBehavior: .ordered, matching: .any(of: [.images, .videos]),
                       preferredItemEncoding: .current)
@@ -412,6 +426,66 @@ struct ContentView: View {
         .padding(.horizontal, 28)
         .presentationDetents([.medium])
         .interactiveDismissDisabled()
+        .inboxPairAlert(inbox, active: true)
     }
 }
 
+extension View {
+    /// "Enter this code on your Mac" while a Mac asks to pair with this phone.
+    func inboxPairAlert(_ inbox: PortalInbox, active: Bool) -> some View {
+        alert(inbox.pairRequest.map { "Pair with \($0.name)" } ?? "Pair",
+              isPresented: Binding(get: { active && inbox.pairRequest != nil },
+                                   set: { if !$0 { inbox.pairRequest = nil } }),
+              presenting: inbox.pairRequest) { _ in
+            Button("Cancel", role: .cancel) { inbox.pairRequest = nil }
+        } message: { r in
+            Text("Enter this code on your Mac:\n\n\(r.code)")
+        }
+    }
+}
+
+
+// MARK: - Something arriving from the Mac
+
+/// The incoming card drops in from the top edge, with who sent it.
+struct ArrivalView: View {
+    let arrival: PortalInbox.Arrival
+    let height: CGFloat
+
+    private var line: String {
+        if arrival.failed { return "Didn't arrive" }
+        if let s = arrival.savedTo {
+            switch s {
+            case "Photos": return "Saved to Photos"
+            case "Clipboard": return "Copied to clipboard"
+            default: return "Saved to Files › Portal"
+            }
+        }
+        return arrival.count > 1 ? "\(arrival.count) items" : "Arriving…"
+    }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 8) {
+                Image(systemName: "laptopcomputer").font(.system(size: 14, weight: .semibold))
+                Text("From \(arrival.from)").font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                Text("·").opacity(0.4)
+                Text(line).font(.system(size: 15)).foregroundStyle(.white.opacity(arrival.failed ? 1 : 0.6))
+                    .foregroundStyle(arrival.failed ? Color.orange : .white)
+                if arrival.savedTo != nil {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16).frame(height: 40)
+            .background(Capsule().fill(Color(white: 0.1)))   // covers the status pill under it
+            .glassCapsule()
+            CardView(item: arrival.item, progress: arrival.savedTo == nil ? arrival.progress : nil)
+                .frame(height: height)
+            Spacer()
+        }
+        .padding(.top, 8)
+        .padding(.horizontal, 20)
+        .allowsHitTesting(false)
+    }
+}

@@ -14,8 +14,11 @@ struct PortalItem: Identifiable {
     let name: String
     let payload: Payload
     var thumbnail: UIImage?
+    /// Shown instead of the computed subtitle (e.g. an incoming file not on disk yet).
+    var detail: String?
 
     var subtitle: String {
+        if let detail { return detail }
         switch payload {
         case .text(let s): return "\(s.count) characters"
         case .file(let url):

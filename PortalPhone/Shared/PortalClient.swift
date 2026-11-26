@@ -55,7 +55,7 @@ final class PortalClient: ObservableObject {
         guard browser == nil else { return }
         let params = NWParameters()
         params.includePeerToPeer = true
-        let b = NWBrowser(for: .bonjour(type: Self.serviceType, domain: nil), using: params)
+        let b = NWBrowser(for: .bonjourWithTXTRecord(type: Self.serviceType, domain: nil), using: params)
         b.browseResultsChangedHandler = { [weak self] results, _ in
             Task { @MainActor in self?.update(results) }
         }
@@ -83,6 +83,8 @@ final class PortalClient: ObservableObject {
     private func update(_ found: Set<NWBrowser.Result>) {
         var r: [String: NWEndpoint] = [:]
         for res in found {
+            // Phones advertise too now (to receive from the Mac); only connect to non-phones.
+            if case let .bonjour(txt) = res.metadata, txt["platform"] == "ios" { continue }
             if case let .service(name, _, _, _) = res.endpoint { r[name] = res.endpoint }
         }
         results = r
