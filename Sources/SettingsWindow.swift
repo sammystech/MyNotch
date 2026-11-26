@@ -26,6 +26,9 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Shorter label for the sidebar, where the full title would truncate.
+    var sidebarTitle: String { self == .battery ? "Battery" : title }
+
     /// Filled glyph for the sidebar tile.
     var symbol: String {
         switch self {
@@ -403,7 +406,7 @@ struct SettingsSidebar: View {
                 .foregroundStyle(p.footnote)
             TextField("Search", text: $model.query)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
+                .font(.system(size: 13))
             if !model.query.isEmpty {
                 Button { model.query = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(p.footnote)
@@ -422,8 +425,8 @@ struct SettingsSidebar: View {
         return Button { model.selected = s } label: {
             HStack(spacing: 8.5) {
                 SettingsTile(symbol: s.symbol)
-                Text(s.title)
-                    .font(.system(size: 15, weight: .medium))
+                Text(s.sidebarTitle)
+                    .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(p.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
@@ -499,7 +502,7 @@ struct SettingsMenu: View {
             } label: {
                 HStack(spacing: 8) {
                     Text(options.first { $0.id == selection }?.title ?? selection)
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.system(size: 14, weight: .medium))
                     Image(systemName: "chevron.down")
                         .font(.system(size: 11, weight: .semibold))
                 }
@@ -555,7 +558,7 @@ struct SettingRow<Control: View>: View {
                             .frame(width: 22)
                     }
                     Text(title)
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(p.text)
                         .lineLimit(1)
                     Spacer(minLength: 12)
@@ -614,7 +617,7 @@ struct SettingsGroup<Content: View>: View {
                 VStack(alignment: .leading, spacing: 9) {
                     if let header {
                         Text(header)
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(p.label)
                             .padding(.leading, 20)
                     }
@@ -627,7 +630,7 @@ struct SettingsGroup<Content: View>: View {
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     if let footer, query.isEmpty {
                         Text(footer)
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(p.footnote)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
@@ -663,7 +666,7 @@ struct SettingsDetail: View {
                 Image(systemName: section.headerSymbol)
                     .font(.system(size: 22, weight: .regular))
                     .frame(width: 26)
-                Text(section.title).font(.system(size: 24, weight: .bold))
+                Text(section.title).font(.system(size: 22.5, weight: .bold))
             }
             .foregroundStyle(p.text)
             .padding(.leading, 1)
@@ -738,18 +741,18 @@ private struct ProfileHeader: View {
                     }
                     .frame(width: 84, height: 84)
                     .clipShape(square ? AnyShape(RoundedRectangle(cornerRadius: 19, style: .continuous)) : AnyShape(Circle()))
-                    .padding(.bottom, 14)
+                    .padding(.bottom, 11)
                     Text(title)
-                        .font(.system(size: 19.5, weight: .bold))
+                        .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(p.text)
                     Text(subtitle)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(p.subtitle)
-                        .padding(.top, 4)
+                        .padding(.top, 2)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.top, -6)
-                .padding(.bottom, 14)
+                .padding(.bottom, 6)
             }
         }
     }
