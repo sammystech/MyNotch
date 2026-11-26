@@ -27,6 +27,9 @@ struct ContentView: View {
     @EnvironmentObject private var client: PortalClient
     @EnvironmentObject private var inbox: PortalInbox
     @AppStorage("landingStyle") private var styleRaw = LandingStyle.rainbow.rawValue
+    /// Deliver with real AirDrop (Apple's sheet, one tap on the Mac); My Notch
+    /// on the Mac still plays the landing when the file arrives.
+    @AppStorage("useAirDrop") private var useAirDrop = false
     private var style: LandingStyle { LandingStyle(rawValue: styleRaw) ?? .rainbow }
     // The share extension and Shortcuts read the style from the shared store.
 
@@ -43,6 +46,7 @@ struct ContentView: View {
     @State private var landed = false
     @State private var shake: CGFloat = 0
     @State private var code = ""
+    @State private var pairDismissed = false
 
     var body: some View {
         GeometryReader { geo in
@@ -139,6 +143,8 @@ struct ContentView: View {
             ForEach(client.macs, id: \.self) { mac in
                 Button(mac) { client.choose(mac) }
             }
+            Divider()
+            Toggle(isOn: $useAirDrop) { Label("Send with AirDrop", systemImage: "airplayaudio") }
         } label: {
             HStack(spacing: 8) {
                 Circle()
@@ -260,7 +266,8 @@ struct ContentView: View {
                         guard !flying else { return }
                         let thrown = v.predictedEndTranslation.width < -width * 0.6
                             || v.translation.width < -width * 0.38
-                        if thrown && client.isReady { fling(width: width) }
+                        if thrown && useAirDrop { airDropFling(width: width) }
+                        else if thrown && client.isReady { fling(width: width) }
                         else {
                             if thrown { nudgeStatus() }
                             client.approach(0)
@@ -301,6 +308,34 @@ struct ContentView: View {
                 }
             }
             flying = false
+        }
+    }
+
+    /// AirDrop mode: the card flies off, Apple's sheet opens with only AirDrop.
+    private func airDropFling(width: CGFloat) {
+        flying = true
+        Haptic.rigid()
+        client.approach(0); client.cancelCarry()
+        withAnimation(.easeIn(duration: 0.2)) { drag = CGSize(width: -width * 1.5, height: drag.height - 40) }
+        let all = items
+        let payload: [Any] = all.map { it -> Any in
+            switch it.payload { case .file(let url): return url; case .text(let s): return s }
+        }
+        AirDropSheet.present(payload) { done in
+            Task { @MainActor in
+                if done {
+                    Haptic.success()
+                    all.forEach(Loader.cleanUp)
+                    sentCount = all.count
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { items = []; landed = true }
+                    drag = .zero
+                    try? await Task.sleep(nanoseconds: 1_300_000_000)
+                    withAnimation(.easeOut(duration: 0.3)) { landed = false }
+                } else {
+                    withAnimation(.spring(response: 0.5, dampingFraction: 0.68)) { drag = .zero }
+                }
+                flying = false
+            }
         }
     }
 
@@ -404,8 +439,9 @@ struct ContentView: View {
 
     private var pairingBinding: Binding<Bool> {
         Binding(get: {
-            switch client.status { case .needsCode, .wrongCode: true; default: false }
-        }, set: { _ in })
+            guard !pairDismissed else { return false }
+            switch client.status { case .needsCode, .wrongCode: return true; default: return false }
+        }, set: { if !$0 { pairDismissed = true } })
     }
 
     private var pairSheet: some View {
@@ -422,10 +458,13 @@ struct ContentView: View {
             }
             CodeField(code: $code) { full in client.submitCode(full); code = "" }
             Spacer()
+            Button("Not now") { pairDismissed = true }
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(.secondary)
+                .padding(.bottom, 12)
         }
         .padding(.horizontal, 28)
         .presentationDetents([.medium])
-        .interactiveDismissDisabled()
         .inboxPairAlert(inbox, active: true)
     }
 }
@@ -487,5 +526,32 @@ struct ArrivalView: View {
         .padding(.top, 8)
         .padding(.horizontal, 20)
         .allowsHitTesting(false)
+    }
+}
+
+/// Apple's share sheet with everything but AirDrop switched off.
+enum AirDropSheet {
+    @MainActor
+    static func present(_ items: [Any], done: @escaping (Bool) -> Void) {
+        let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        vc.excludedActivityTypes = [.addToReadingList, .assignToContact, .copyToPasteboard, .mail, .message,
+                                    .markupAsPDF, .openInIBooks, .postToFacebook, .postToFlickr, .postToTencentWeibo,
+                                    .postToTwitter, .postToVimeo, .postToWeibo, .print, .saveToCameraRoll,
+                                    .sharePlay, .collaborationCopyLink, .collaborationInviteWithLink,
+                                    // System and our own extensions Apple lets us hide by id.
+                                    UIActivity.ActivityType("com.samuelmittman.MyNotchPortal.Share"),
+                                    UIActivity.ActivityType("com.apple.reminders.sharingextension"),
+                                    UIActivity.ActivityType("com.apple.mobileslideshow.StreamShareService"),
+                                    UIActivity.ActivityType("com.apple.NanoTimeKitCompanion.CreateWatchFace"),
+                                    UIActivity.ActivityType("com.apple.DocumentManagerUICore.SaveToFiles"),
+                                    UIActivity.ActivityType("com.apple.Preview.PreviewShareExtension"),
+                                    UIActivity.ActivityType("com.apple.mobilenotes.SharingExtension"),
+                                    UIActivity.ActivityType("com.apple.freeform.sharingextension")]
+        vc.completionWithItemsHandler = { type, completed, _, _ in done(completed && type == .airDrop) }
+        let top = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?
+            .rootViewController
+        var p = top
+        while let next = p?.presentedViewController { p = next }
+        p?.present(vc, animated: true)
     }
 }

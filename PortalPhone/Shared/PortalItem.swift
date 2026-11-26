@@ -81,21 +81,17 @@ enum Loader {
         return d
     }
 
+    /// Each copy gets its own folder, so the file keeps its real name (AirDrop
+    /// and Portal both send the file name as-is).
     static func copyToTemp(_ src: URL) throws -> URL {
-        let dst = tempDir.appendingPathComponent(UUID().uuidString.prefix(6) + "-" + src.lastPathComponent)
-        try? FileManager.default.removeItem(at: dst)
+        let dir = tempDir.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dst = dir.appendingPathComponent(src.lastPathComponent)
         try FileManager.default.copyItem(at: src, to: dst)
         return dst
     }
 
-    /// The name the Mac should save it under (drops our temp prefix).
-    static func cleanName(_ url: URL) -> String {
-        let n = url.lastPathComponent
-        if let dash = n.firstIndex(of: "-"), n.distance(from: n.startIndex, to: dash) == 6 {
-            return String(n[n.index(after: dash)...])
-        }
-        return n
-    }
+    static func cleanName(_ url: URL) -> String { url.lastPathComponent }
 
     static func item(fromPhoto pick: PhotosPickerItem) async -> PortalItem? {
         guard let file = try? await pick.loadTransferable(type: PickedFile.self) else { return nil }
@@ -128,7 +124,8 @@ enum Loader {
 
     static func cleanUp(_ item: PortalItem) {
         if case .file(let url) = item.payload, url.path.hasPrefix(tempDir.path) {
-            try? FileManager.default.removeItem(at: url)
+            let parent = url.deletingLastPathComponent()
+            try? FileManager.default.removeItem(at: parent.path == tempDir.path ? url : parent)
         }
     }
 }
