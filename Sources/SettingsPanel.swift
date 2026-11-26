@@ -210,6 +210,14 @@ struct SettingsPanel: View {
                         }
                         .buttonStyle(PressStyle(scale: 0.94))
                         Spacer()
+                        Button {
+                            withAnimation(NotchMotion.collapse) { NotchState.shared.expanded = false }
+                            Onboarding.shared.show()
+                        } label: {
+                            Label("Run Setup Again", systemImage: "sparkles")
+                        }
+                        .buttonStyle(PressStyle(scale: 0.94))
+                        Spacer()
                         Link(destination: URL(string: "https://github.com/\(Updater.repo)")!) {
                             Label("GitHub", systemImage: "arrow.up.right")
                                 .labelStyle(TrailingIconLabel())

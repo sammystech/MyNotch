@@ -77,7 +77,7 @@ final class Weather: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     // MARK: Location
 
-    private func locate() {
+    func locate() {   // also the setup window's Location button
         let m = manager ?? {
             let m = CLLocationManager()
             m.delegate = self

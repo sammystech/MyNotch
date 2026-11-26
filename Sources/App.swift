@@ -182,6 +182,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             IslandScreen.printReport()
             exit(0)
         }
+        // MYNOTCH_ONBOARDRENDER=<dir>: setup window steps → PNGs, quit (before
+        // the single-instance guard, so the installed copy keeps running).
+        if Onboarding.renderIfRequested() { exit(0) }
         // Only one My Notch at a time. Two copies (say an old install and a
         // fresh build) stack two islands, and only one of them holds the
         // Accessibility grant, so macOS's own volume pop-up comes back.
@@ -197,6 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         controller = NotchController()
         controller.show()
+        Onboarding.shared.showIfNeeded()           // first-run setup window (MYNOTCH_ONBOARD=1 forces it)
         if let spec = ProcessInfo.processInfo.environment["MYNOTCH_CLICKAT"] { controller.runDebugClicks(spec) }
         if let spec = ProcessInfo.processInfo.environment["MYNOTCH_HUDDRAG"] { controller.runHUDDrag(spec) }
         setupStatusItem()
