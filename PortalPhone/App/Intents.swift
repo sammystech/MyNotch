@@ -70,12 +70,8 @@ enum PortalOneShot {
         }
         guard client.isReady else { items.forEach(Loader.cleanUp); throw NotReady() }
         let style = SharedStore.get("landingStyle") ?? "rainbow"
-        var n = 0
-        for it in items {
-            guard await client.send(it, style: style) else { break }
-            Loader.cleanUp(it)
-            n += 1
-        }
+        let n = await client.sendAll(items, style: style)
+        items.forEach(Loader.cleanUp)
         return n
     }
 }

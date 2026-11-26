@@ -19,6 +19,14 @@ final class PortalClient: ObservableObject {
     @Published private(set) var macs: [String] = []
     @Published private(set) var sending = false
     @Published private(set) var progress: Double = 0
+    /// Items confirmed saved on the other side during the current send.
+    @Published private(set) var sentCount = 0
+    /// The receiver speaks protocol v2 (preview-first, pipelined). See PORTAL_PROTOCOL.md.
+    private(set) var peerV2 = false
+    private var carryBegan = false
+    private var metaSent = Set<UUID>()
+    private var awaitingDone = Set<String>()
+    private var allDone: ((Bool) -> Void)?
 
     static let serviceType = "_mynotchportal._tcp"
 
@@ -113,7 +121,7 @@ final class PortalClient: ObservableObject {
         guard c === conn else { return }
         switch st {
         case .ready:
-            send(["t": "hello", "id": deviceID, "name": UIDevice.current.name])
+            send(["t": "hello", "v": 2, "id": deviceID, "name": UIDevice.current.name, "platform": "ios"])
         case .failed, .cancelled:
             dropped()
         default: break
@@ -123,6 +131,8 @@ final class PortalClient: ObservableObject {
     private func dropped() {
         conn = nil
         sendDone?(false); sendDone = nil
+        allDone?(false); allDone = nil
+        carryBegan = false; metaSent = []; awaitingDone = []
         sending = false
         status = .searching
         reconnectTask?.cancel()
@@ -153,12 +163,20 @@ final class PortalClient: ObservableObject {
                   let t = obj["t"] as? String else { continue }
             let name = (obj["mac"] as? String) ?? connectedName ?? "Mac"
             switch t {
-            case "ok": status = .ready(name)
+            case "ok":
+                peerV2 = ((obj["v"] as? Int) ?? 1) >= 2
+                status = .ready(name)
             case "pair": status = .needsCode(connectedName ?? "Mac")
             case "bad": status = .wrongCode(connectedName ?? "Mac")
             case "done":
-                sending = false; progress = 1
-                sendDone?(true); sendDone = nil
+                if let id = obj["id"] as? String {
+                    awaitingDone.remove(id)
+                    sentCount += 1
+                    if awaitingDone.isEmpty { allDone?(true); allDone = nil }
+                } else {
+                    sending = false; progress = 1
+                    sendDone?(true); sendDone = nil
+                }
             default: break
             }
         }
@@ -180,7 +198,105 @@ final class PortalClient: ObservableObject {
         let v = (max(0, min(1, p)) * 50).rounded() / 50       // ~50 steps is plenty
         guard v != lastApproach else { return }
         lastApproach = v
-        send(["t": "approach", "p": v])
+        send(peerV2 ? ["t": "carry", "phase": "move", "p": v] : ["t": "approach", "p": v])
+    }
+
+    // MARK: v2: preview first, then everything streams back to back
+
+    /// The finger started dragging the top card: the Mac shows it peeking in.
+    func beginCarry(_ top: PortalItem?, count: Int, style: String) {
+        guard isReady, peerV2, !carryBegan, !sending else { return }
+        carryBegan = true
+        metaSent = []
+        send(["t": "carry", "phase": "begin", "p": 0])
+        if let top { sendMeta(top, index: 0, count: count, style: style) }
+    }
+
+    func cancelCarry() {
+        guard carryBegan else { return }
+        carryBegan = false; metaSent = []
+        lastApproach = -1
+        send(["t": "carry", "phase": "cancel"])
+    }
+
+    private func sendMeta(_ it: PortalItem, index: Int, count: Int, style: String) {
+        guard !metaSent.contains(it.id) else { return }
+        metaSent.insert(it.id)
+        var m: [String: Any] = ["t": "meta", "id": it.id.uuidString, "index": index, "count": count,
+                                "kind": it.kind.rawValue, "name": it.kind == .text ? "Clipboard.txt" : it.name,
+                                "size": Self.size(of: it), "style": style]
+        if let p = Self.preview(it) { m["preview"] = p }
+        send(m)
+    }
+
+    private static func size(of it: PortalItem) -> Int {
+        switch it.payload {
+        case .text(let s): return s.utf8.count
+        case .file(let url): return (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+        }
+    }
+
+    /// Small JPEG (≤ 360 px) of the card, so the receiver can draw it instantly.
+    private static func preview(_ it: PortalItem) -> String? {
+        guard let img = it.thumbnail else { return nil }
+        let scale = min(1, 360 / max(img.size.width, img.size.height))
+        let size = CGSize(width: img.size.width * scale, height: img.size.height * scale)
+        let small = UIGraphicsImageRenderer(size: size).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
+        return small.jpegData(compressionQuality: 0.6)?.base64EncodedString()
+    }
+
+    /// Sends every item. v2: release → metas → bodies pipelined, one ack per
+    /// item; v1 receivers get the old one-at-a-time path. Returns how many landed.
+    func sendAll(_ items: [PortalItem], style: String) async -> Int {
+        guard let c = conn, isReady, !sending, !items.isEmpty else { return 0 }
+        sentCount = 0
+        guard peerV2 else {
+            var n = 0
+            for it in items {
+                guard await send(it, style: style) else { break }
+                n += 1; sentCount = n
+            }
+            return n
+        }
+        sending = true; progress = 0
+        lastApproach = -1
+        send(["t": "carry", "phase": "release"])
+        for (i, it) in items.enumerated() { sendMeta(it, index: i, count: items.count, style: style) }
+        carryBegan = false
+        awaitingDone = Set(items.map { $0.id.uuidString })
+        let total = max(1, items.reduce(0) { $0 + Self.size(of: $1) })
+        let ok: Bool = await withCheckedContinuation { cont in
+            allDone = { cont.resume(returning: $0) }
+            let jobs = items.map { ($0.id.uuidString, $0.payload, Self.size(of: $0)) }
+            Task.detached(priority: .userInitiated) { [weak self] in
+                let flow = Flow()
+                var sentBytes = 0
+                for (id, payload, size) in jobs {
+                    guard var h = try? JSONSerialization.data(withJSONObject: ["t": "body", "id": id, "size": size]) else { continue }
+                    h.append(0x0A)
+                    c.send(content: h, completion: .contentProcessed { _ in })
+                    switch payload {
+                    case .text(let s):
+                        c.send(content: Data(s.utf8), completion: .contentProcessed { _ in })
+                    case .file(let url):
+                        guard let fh = try? FileHandle(forReadingFrom: url) else { c.cancel(); return }
+                        while let chunk = try? fh.read(upToCount: 1 << 20), !chunk.isEmpty {
+                            await flow.waitBelow(4 << 20)
+                            if flow.failed { try? fh.close(); return }
+                            flow.add(chunk.count)
+                            c.send(content: chunk, completion: .contentProcessed { err in flow.sent(chunk.count, err: err != nil) })
+                            sentBytes += chunk.count
+                            let p = Double(sentBytes) / Double(total)
+                            await MainActor.run { self?.progress = p }
+                        }
+                        try? fh.close()
+                    }
+                }
+            }
+        }
+        sending = false
+        progress = 1
+        return ok ? items.count : sentCount
     }
 
     // MARK: Sending
@@ -233,5 +349,36 @@ final class PortalClient: ObservableObject {
             progress(size > 0 ? Double(now) / Double(size) : 1)
             pump(fh, size: size, sent: now, conn: conn, progress: progress)
         })
+    }
+}
+
+/// Back-pressure for pipelined sends: at most N bytes handed to the network
+/// but not yet processed, so a huge video never sits in memory.
+private final class Flow: @unchecked Sendable {
+    private let lock = NSLock()
+    private var outstanding = 0
+    private var waiter: CheckedContinuation<Void, Never>?
+    private(set) var failed = false
+
+    func add(_ n: Int) { lock.lock(); outstanding += n; lock.unlock() }
+
+    func sent(_ n: Int, err: Bool) {
+        lock.lock()
+        outstanding -= n
+        if err { failed = true }
+        let w = waiter; waiter = nil
+        lock.unlock()
+        w?.resume()
+    }
+
+    func waitBelow(_ limit: Int) async {
+        while true {
+            lock.lock()
+            if outstanding < limit || failed { lock.unlock(); return }
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                waiter = c
+                lock.unlock()
+            }
+        }
     }
 }

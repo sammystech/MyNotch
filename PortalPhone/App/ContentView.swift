@@ -181,7 +181,7 @@ struct ContentView: View {
     private var stackBadge: some View {
         VStack {
             HStack(spacing: 8) {
-                Text(flying && client.sending ? "Sending \(min(sentCount + 1, items.count)) of \(items.count)"
+                Text(flying && client.sending ? "Sending \(min(client.sentCount + 1, items.count)) of \(items.count)"
                                               : "\(items.count) items")
                     .font(.system(size: 13, weight: .semibold))
                     .contentTransition(.numericText())
@@ -238,6 +238,8 @@ struct ContentView: View {
                         // Free to the left, rubber-band to the right.
                         let x = v.translation.width < 0 ? v.translation.width : v.translation.width * 0.25
                         drag = CGSize(width: x, height: v.translation.height)
+                        // First movement: the Mac gets the card's preview right away.
+                        client.beginCarry(items.first, count: items.count, style: style.rawValue)
                         client.approach(approach(width))
                     }
                     .onEnded { v in
@@ -248,6 +250,7 @@ struct ContentView: View {
                         else {
                             if thrown { nudgeStatus() }
                             client.approach(0)
+                            client.cancelCarry()
                             withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) { drag = .zero }
                         }
                     }
@@ -264,15 +267,11 @@ struct ContentView: View {
             drag = CGSize(width: -width * 1.5, height: drag.height - 40)
         }
         Task {
-            var ok = true
-            for it in items {
-                ok = await client.send(it, style: style.rawValue)
-                guard ok else { break }
-                Loader.cleanUp(it)
-                sentCount += 1
-                if sentCount < items.count { Haptic.soft() }
-            }
-            let sent = sentCount
+            let all = items
+            let sent = await client.sendAll(all, style: style.rawValue)
+            sentCount = sent
+            let ok = sent == all.count
+            all.prefix(sent).forEach(Loader.cleanUp)
             if ok {
                 Haptic.success()
                 withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { items = []; landed = true }

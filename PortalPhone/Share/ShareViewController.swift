@@ -176,6 +176,7 @@ private struct ShareView: View {
                 guard !flying else { return }
                 drag = CGSize(width: v.translation.width < 0 ? v.translation.width : v.translation.width * 0.25,
                               height: v.translation.height)
+                client.beginCarry(items.first, count: items.count, style: style)
                 client.approach(Double(max(0, min(1, -drag.width / (width * 0.55)))))
             }
             .onEnded { v in
@@ -185,6 +186,7 @@ private struct ShareView: View {
                 else {
                     if thrown { Haptic.error() }
                     client.approach(0)
+                    client.cancelCarry()
                     withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) { drag = .zero }
                 }
             }
@@ -195,13 +197,10 @@ private struct ShareView: View {
         Haptic.rigid()
         withAnimation(.easeIn(duration: 0.2)) { drag = CGSize(width: -width * 1.5, height: drag.height - 40) }
         Task {
-            var ok = true
-            for it in items {
-                ok = await client.send(it, style: style)
-                guard ok else { break }
-                Loader.cleanUp(it)
-                sent += 1
-            }
+            let all = items
+            sent = await client.sendAll(all, style: style)
+            let ok = sent == all.count
+            all.prefix(sent).forEach(Loader.cleanUp)
             if ok {
                 Haptic.success()
                 withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { landed = true }
