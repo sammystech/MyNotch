@@ -184,6 +184,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for other in NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
             where other.processIdentifier != me.processIdentifier {
             other.terminate()
+            // An older copy that ignores the polite quit is force-quit.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                if !other.isTerminated { other.forceTerminate() }
+            }
         }
         controller = NotchController()
         controller.show()
