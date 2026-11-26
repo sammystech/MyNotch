@@ -262,6 +262,12 @@ final class Onboarding: NSObject, NSWindowDelegate {
 
     private func finish() { window?.close() }
 
+    /// "Open Settings…" on the last step: close setup, open the Settings window.
+    func finishOpeningSettings() {
+        window?.close()
+        SettingsWindowController.shared.show()
+    }
+
     /// Done, or closed early: either way it counts as set up.
     func windowWillClose(_ notification: Notification) {
         permissions.stopPolling()
@@ -609,6 +615,13 @@ private struct DoneStep: View {
             StepHeader(title: "You're All Set",
                        subtitle: "Move the pointer to the notch to start. You can run this setup again from Settings.")
                 .frame(maxWidth: 320)
+            Button { Onboarding.shared.finishOpeningSettings() } label: {
+                Text("Open Settings\u{2026}")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.ink.opacity(0.6))
+                    .underline()
+            }
+            .buttonStyle(PressStyle(scale: 0.95))
             Spacer(minLength: 0)
         }
     }
