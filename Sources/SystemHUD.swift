@@ -541,7 +541,8 @@ final class SystemHUD {
     /// Runs on the media-key tap's own thread (see MediaKeyTap). Decide fast,
     /// then do the actual work on the main thread.
     private func handle(_ key: MediaKeyTap.Key, down: Bool, repeat isRepeat: Bool, fine: Bool) -> Bool {
-        guard Prefs.shared.systemHUD else { return false }
+        // Hidden island: let macOS show its own volume/brightness pop-ups.
+        guard Prefs.shared.systemHUD, !Prefs.shared.notchHidden else { return false }
         switch key {
         case .volumeUp, .volumeDown, .mute:
             guard volume.canControl else { return false }      // let macOS handle it

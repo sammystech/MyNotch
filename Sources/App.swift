@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Carbon
 import Combine
 import ServiceManagement
 
@@ -108,6 +109,7 @@ final class NotchState: ObservableObject {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: NotchController!
+    private var hideMenuItem: NSMenuItem!
     private var statusItem: NSStatusItem!
     private var loginMenuItem: NSMenuItem!
     private let launchKey = "launchAtLogin"
@@ -181,6 +183,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let spec = ProcessInfo.processInfo.environment["MYNOTCH_CLICKAT"] { controller.runDebugClicks(spec) }
         if let spec = ProcessInfo.processInfo.environment["MYNOTCH_HUDDRAG"] { controller.runHUDDrag(spec) }
         setupStatusItem()
+        registerHideHotKey()
+        NotificationCenter.default.addObserver(forName: .notchHiddenChanged, object: nil, queue: .main) { [weak self] _ in
+            self?.notchHiddenChanged()
+        }
         // SMAppService register/status are synchronous XPC round trips to the
         // launch-services daemon — slow right after a reboot, which is exactly
         // when a launch-at-login app starts. Keep them off the launch path.
@@ -316,6 +322,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let menu = NSMenu()
         menu.addItem(NSMenuItem(title: "Toggle Notch", action: #selector(toggleNotch), keyEquivalent: "t"))
+        hideMenuItem = NSMenuItem(title: "Hide Notch", action: #selector(toggleHidden), keyEquivalent: "n")
+        hideMenuItem.keyEquivalentModifierMask = [.control, .option, .command]
+        hideMenuItem.state = Prefs.shared.notchHidden ? .on : .off
+        menu.addItem(hideMenuItem)
         loginMenuItem = NSMenuItem(title: "Open at Login", action: #selector(toggleLoginItem), keyEquivalent: "")
         menu.addItem(loginMenuItem)
         menu.addItem(NSMenuItem(title: "Check for Updates\u{2026}", action: #selector(checkUpdates), keyEquivalent: ""))
@@ -371,6 +381,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func checkUpdates() { Updater.shared.checkNow() }
+
+    @objc private func toggleHidden() { Prefs.shared.notchHidden.toggle() }
+
+    private func notchHiddenChanged() {
+        hideMenuItem?.state = Prefs.shared.notchHidden ? .on : .off
+        controller?.applyHidden()
+    }
+
+    /// ⌃⌥⌘N from any app. Carbon hot keys need no Accessibility permission.
+    private func registerHideHotKey() {
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            DispatchQueue.main.async { Prefs.shared.notchHidden.toggle() }
+            return noErr
+        }, 1, &spec, nil, nil)
+        var ref: EventHotKeyRef?
+        RegisterEventHotKey(UInt32(kVK_ANSI_N), UInt32(controlKey | optionKey | cmdKey),
+                            EventHotKeyID(signature: OSType(0x4D4E5448), id: 1), GetApplicationEventTarget(), 0, &ref)
+    }
 
     @objc private func toggleNotch() {
         NotchState.shared.expanded.toggle()

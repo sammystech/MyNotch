@@ -273,7 +273,18 @@ final class NotchController {
         pollTimer = t
     }
 
+    /// Hide Notch: the whole island goes away until switched back on.
+    func applyHidden() {
+        if Prefs.shared.notchHidden {
+            state.expanded = false; state.peeking = false
+            panel.orderOut(nil)
+        } else {
+            show()
+        }
+    }
+
     func show() {
+        guard !Prefs.shared.notchHidden else { return }
         positionAtTop()
         panel.orderFrontRegardless()
         DispatchQueue.main.async { [weak self] in self?.container.refresh() }

@@ -33,6 +33,10 @@ final class Prefs: ObservableObject {
     @Published var focusInNotch: Bool { didSet { set(focusInNotch, "prefFocusInNotch"); FocusMonitor.shared.sync() } }
     @Published var roundedCorners: Bool { didSet { set(roundedCorners, "prefRoundedCorners"); ScreenCorners.shared.sync() } }
     /// Island look: "dark" (default), "light" or "glass". Theme.shared mirrors it.
+    /// The island is switched off entirely (menu bar "Hide Notch", ⌃⌥⌘N).
+    @Published var notchHidden: Bool {
+        didSet { set(notchHidden, "prefNotchHidden"); NotificationCenter.default.post(name: .notchHiddenChanged, object: nil) }
+    }
     @Published var look: String {
         didSet { UserDefaults.standard.set(look, forKey: "prefLook"); Theme.shared.look = Look(rawValue: look) ?? .dark }
     }
@@ -79,6 +83,7 @@ final class Prefs: ObservableObject {
         focusInNotch     = flag("prefFocusInNotch")
         roundedCorners   = flag("prefRoundedCorners")
         look          = Theme.shared.look.rawValue   // stored value, or MYNOTCH_LOOK (not saved)
+        notchHidden = d.bool(forKey: "prefNotchHidden")
     }
 
     private func set(_ v: Bool, _ key: String) { UserDefaults.standard.set(v, forKey: key) }
@@ -100,4 +105,8 @@ enum LoginItem {
             }
         }
     }
+}
+
+extension Notification.Name {
+    static let notchHiddenChanged = Notification.Name("MyNotch.notchHiddenChanged")
 }
