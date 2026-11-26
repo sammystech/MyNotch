@@ -180,6 +180,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             write(SettingsSidebar(model: sidebarModel).frame(width: SettingsRootView.sidebarWidth, height: size.height),
                   size: CGSize(width: SettingsRootView.sidebarWidth, height: size.height),
                   appearance: app, to: out.appendingPathComponent("settings-sidebar-\(look.rawValue).png"))
+            // Search state: "pop" keeps only matching sections and rows.
+            let searching = SettingsModel(); searching.query = "pop"; searching.selected = .notifications
+            write(SettingsRootView(model: searching), size: size, appearance: app,
+                  to: out.appendingPathComponent("settings-search-\(look.rawValue).png"))
             for (i, section) in SettingsSection.allCases.enumerated() {
                 let m = SettingsModel(); m.selected = section
                 write(SettingsRootView(model: m), size: size, appearance: app,
@@ -264,7 +268,9 @@ struct SettingsRootView: View {
                 .frame(width: Self.sidebarWidth)
             Divider().ignoresSafeArea()
             SettingsDetail(section: model.selected,
-                           query: model.selected.title.localizedCaseInsensitiveContains(model.query) ? "" : model.query)
+                           // Filter rows when any row matches; a section-name-only match shows it whole.
+                           query: model.selected.rowTitles.contains { SettingsSearch.matches($0, model.query) }
+                               ? model.query : "")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .ignoresSafeArea()
@@ -469,6 +475,7 @@ struct SettingsDetail: View {
                 .formStyle(.grouped)
                 .environment(\.settingsQuery, query)
         }
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     @ViewBuilder private var content: some View {
