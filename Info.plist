@@ -37,6 +37,8 @@
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>MyNotch reads Music and Spotify to show what's playing in the notch.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>My Notch listens to your Mac's sound output so the bars in the notch move with the music. Nothing is recorded or saved.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>My Notch shows a pop-up in the notch when a Bluetooth device connects or disconnects.</string>
 	<key>NSBonjourServices</key>

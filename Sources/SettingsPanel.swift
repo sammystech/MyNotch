@@ -86,6 +86,8 @@ struct SettingsPanel: View {
                     card {
                         row("Device & Wi-Fi Alerts", "cable.connector", .blue, $settings.deviceAlerts)
                         separator
+                        row("Listening Mode Alerts", "beats.headphones", .teal, $settings.listeningModeAlerts)
+                        separator
                         row("Notifications in Notch", "bell.badge.fill", .red, $settings.notificationsInNotch)
                         if settings.notificationsInNotch {
                             separator
@@ -126,6 +128,8 @@ struct SettingsPanel: View {
                         }
                         separator
                         row("Lyrics", "quote.bubble.fill", .indigo, $settings.lyrics)
+                        separator
+                        row("Real Audio Visualizer", "waveform.path", .pink, $settings.realVisualizer)
                         separator
                         row("Vinyl Record", "record.circle", .gray, $settings.vinyl)
                         if settings.vinyl {

@@ -721,10 +721,37 @@ final class EQBarsView: NSView {
         CATransaction.commit()
     }
 
+    // Real levels (AudioVisualizer.swift). While `real`, the baked loop is off
+    // and each analysed frame sets the bar heights directly.
+    private var real = false
+    private var subscribed = false
+    private var occlusionObserver: NSObjectProtocol?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let o = occlusionObserver { NotificationCenter.default.removeObserver(o); occlusionObserver = nil }
+        if let w = window {
+            occlusionObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeOcclusionStateNotification, object: w, queue: .main) { [weak self] _ in
+                self?.updateSubscription()
+            }
+        }
+        updateSubscription()
+    }
+
+    private func updateSubscription() {
+        let want = playing == true && window?.occlusionState.contains(.visible) == true
+        guard want != subscribed else { return }
+        subscribed = want
+        AudioVisualizer.shared.setActive(self, want)
+    }
+
     func setPlaying(_ on: Bool) {
         guard on != playing else { return }
         playing = on
+        defer { updateSubscription() }
         for (i, l) in bars.enumerated() {
+            if on && real { continue }       // real frames drive it
             if on {
                 l.add(Self.animation(bar: i, of: count), forKey: "eq")
                 l.opacity = 1
@@ -764,6 +791,42 @@ final class EQBarsView: NSView {
         a.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         a.isRemovedOnCompletion = false
         return a
+    }
+}
+
+extension EQBarsView: AudioLevelsConsumer {
+    /// Main thread. nil = no real signal: back to the baked loop.
+    func audioLevels(_ bands: [Float]?) {
+        guard let bands, !bands.isEmpty else {
+            guard real else { return }
+            real = false
+            let was = playing
+            playing = nil
+            if let was { setPlaying(was) }          // re-adds the loop (or settles to rest)
+            return
+        }
+        guard playing == true else { return }
+        if !real {
+            real = true
+            for l in bars {
+                let current = l.presentation()?.transform ?? l.transform
+                l.removeAnimation(forKey: "eq")
+                l.transform = current
+                l.opacity = 1
+            }
+        }
+        // Resample the analyser's bands onto however many bars this view has.
+        let n = bars.count
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.05)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .linear))
+        for (i, l) in bars.enumerated() {
+            let pos = n == 1 ? 0 : Float(i) / Float(n - 1) * Float(bands.count - 1)
+            let k = Int(pos), f = pos - Float(k)
+            let v = bands[k] * (1 - f) + bands[min(k + 1, bands.count - 1)] * f
+            l.transform = CATransform3DMakeScale(1, 0.2 + 0.8 * CGFloat(max(0, min(1, v))), 1)
+        }
+        CATransaction.commit()
     }
 }
 

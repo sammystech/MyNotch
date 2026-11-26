@@ -84,7 +84,9 @@ final class NotchState: ObservableObject {
     var collapsedVisibleSize: CGSize {
         if hud == nil, let toast, toast.card {
             // A little wider than a plain pop-up, for the battery readings.
-            return CGSize(width: notchSize.width + toastWing * 2 + 24, height: notchSize.height + toastDrop)
+            // One more line when the output volume is shown under the battery.
+            return CGSize(width: notchSize.width + toastWing * 2 + 24,
+                          height: notchSize.height + toastDrop + (toast.volume != nil ? 14 : 0))
         }
         if hud == nil, let toast {
             return CGSize(width: notchSize.width + toastWing * 2,
@@ -119,6 +121,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if LyricsController.runDebugTestIfRequested() { return }   // MYNOTCH_LYRICSTEST: headless, quits
+        if AudioVisualizer.runDebugTestIfRequested() { return }    // MYNOTCH_VISTEST=seconds: headless tap, quits
+        if ProcessInfo.processInfo.environment["MYNOTCH_LMTEST"] == "1" {   // headset listening modes, quits
+            ListeningMode.describe().forEach { FileHandle.standardError.write(("LM " + $0 + "\n").data(using: .utf8)!) }
+            exit(0)
+        }
         NSApp.setActivationPolicy(.accessory)   // no Dock icon
         // MYNOTCH_OUTPUTSTEST=1: print the audio output list and quit, before
         // anything else runs (and before quitting other running copies).
@@ -190,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         HookInstaller.refreshInstalledScripts()    // keep Claude/Codex pop-up scripts current
         FocusMonitor.shared.sync()                 // active Focus -> symbol + pop-up
         ScreenCorners.shared.sync()                // rounded bottom screen corners
+        ListeningMode.shared.sync()                // AirPods noise-control changes → pop-up
 
         // Debug hook for screenshot verification (MYNOTCH_EXPAND=1 [MYNOTCH_TAB=…]).
         let env = ProcessInfo.processInfo.environment

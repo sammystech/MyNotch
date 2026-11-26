@@ -22,6 +22,7 @@ struct ToastState: Equatable {
     var opensOnClick = false           // Claude/Codex: a click jumps to the app
     var card = false                   // headphones: the big card with per-bud battery
     var battery: [BatteryPart] = []
+    var volume: Double?                // headphones card: output level once they're the output (0…1)
     var id = UUID()
 }
 
@@ -103,16 +104,18 @@ final class Toasts {
         withAnimation(.spring(response: 0.5, dampingFraction: 0.72)) {
             NotchState.shared.toast = ToastState(title: name, subtitle: DeviceBattery.summary(parts, connected: true),
                                                  icon: "device:" + symbol, badge: nil, card: true,
-                                                 battery: parts, id: id)
+                                                 battery: parts, volume: Self.outputVolume(for: name), id: id)
         }
         // Buds report their levels a moment after connecting — refresh.
         for delay in [0.8, 2.0, 3.5] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 guard var t = NotchState.shared.toast, t.id == id else { return }
                 let fresh = DeviceBattery.parts(forAudioDevice: name)
-                guard fresh != t.battery, !fresh.isEmpty else { return }
-                t.battery = fresh
-                t.subtitle = DeviceBattery.summary(fresh, connected: true)
+                let vol = Self.outputVolume(for: name) ?? t.volume
+                guard (fresh != t.battery && !fresh.isEmpty) || vol != t.volume else { return }
+                if !fresh.isEmpty { t.battery = fresh }
+                t.volume = vol
+                t.subtitle = DeviceBattery.summary(t.battery, connected: true)
                 withAnimation(.easeInOut(duration: 0.25)) { NotchState.shared.toast = t }
             }
         }
@@ -136,6 +139,17 @@ final class Toasts {
         }
         RunLoop.main.add(t, forMode: .common)
         coverTimer = t
+    }
+
+    /// The output level, once the default output IS these headphones (the
+    /// Bluetooth connect can beat the output switch; the refreshes catch up).
+    /// Reads VolumeControl's cached snapshot: no CoreAudio call on main.
+    static func outputVolume(for name: String) -> Double? {
+        let v = SystemHUD.shared.volume
+        guard v.isHeadphones else { return nil }
+        let out = v.deviceName
+        guard out == name || out.contains(name) || name.contains(out) else { return nil }
+        return v.muted ? 0 : max(0, min(1, v.volume))
     }
 
     /// Is macOS's own system banner (a MenuBarAgent window above the menu-bar
@@ -459,6 +473,7 @@ private struct DeviceCardView: View {
                         ForEach(toast.battery, id: \.label) { BatteryChip(part: $0) }
                     }
                 }
+                if let v = toast.volume { VolumeChip(level: v).transition(.opacity) }
             }
             .modifier(Rise(delay: 0.1, go: go.fired))
             Spacer(minLength: 0)
@@ -466,6 +481,29 @@ private struct DeviceCardView: View {
         .foregroundColor(.ink)
         .padding(.horizontal, 16)
         .onAppear { DispatchQueue.main.async { go.fired = true } }
+    }
+}
+
+/// Output volume on the headphones card: a speaker glyph, a short bar, the number.
+private struct VolumeChip: View {
+    let level: Double
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: level <= 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                .font(.system(size: 9, weight: .medium))
+                .foregroundColor(.ink.opacity(0.7))
+                .frame(width: 13)
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.ink.opacity(0.18))
+                Capsule().fill(Color.ink.opacity(0.85))
+                    .frame(width: 54 * CGFloat(level))
+            }
+            .frame(width: 54, height: 3.5)
+            Text("\(Int((level * 100).rounded()))")
+                .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                .foregroundColor(.ink.opacity(0.85))
+        }
+        .help("Volume")
     }
 }
 

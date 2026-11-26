@@ -14,7 +14,7 @@ echo "▸ Compiling…"
 swiftc -parse-as-library -O \
     -o "$MACOS/MyNotch" \
     Sources/*.swift \
-    -framework AppKit -framework SwiftUI -framework AVFoundation -framework EventKit -framework Combine -framework ServiceManagement -framework QuickLookThumbnailing -framework CoreLocation
+    -framework AppKit -framework SwiftUI -framework AVFoundation -framework EventKit -framework Combine -framework ServiceManagement -framework QuickLookThumbnailing -framework CoreLocation -framework Accelerate -framework CoreAudio -framework AudioToolbox
 
 echo "▸ Bundling…"
 cp Info.plist "$APP/Contents/Info.plist"
