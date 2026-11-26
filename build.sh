@@ -14,7 +14,7 @@ echo "▸ Compiling…"
 swiftc -parse-as-library -O \
     -o "$MACOS/MyNotch" \
     Sources/*.swift \
-    -framework AppKit -framework SwiftUI -framework AVFoundation -framework EventKit -framework Combine -framework ServiceManagement -framework QuickLookThumbnailing -framework CoreLocation
+    -framework AppKit -framework SwiftUI -framework AVFoundation -framework EventKit -framework Combine -framework ServiceManagement -framework QuickLookThumbnailing -framework CoreLocation -framework Accelerate -framework CoreAudio -framework AudioToolbox
 
 echo "▸ Compiling MediaRemote bridge (loaded by /usr/bin/perl for system Now Playing)…"
 clang -dynamiclib -fobjc-arc -O2 -arch arm64 -arch x86_64 -mmacosx-version-min=14.0 \

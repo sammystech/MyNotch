@@ -40,6 +40,10 @@ final class Prefs: ObservableObject {
     @Published var look: String {
         didSet { UserDefaults.standard.set(look, forKey: "prefLook"); Theme.shared.look = Look(rawValue: look) ?? .dark }
     }
+    /// EQ bars follow the real system audio (Core Audio process tap); off = the animated loop.
+    @Published var realVisualizer: Bool { didSet { set(realVisualizer, "prefRealVisualizer"); AudioVisualizer.shared.sync() } }
+    /// Pop-up when AirPods switch Noise Cancellation / Transparency / Adaptive / Off.
+    @Published var listeningModeAlerts: Bool { didSet { set(listeningModeAlerts, "prefListeningModeAlerts"); ListeningMode.shared.sync() } }
 
     private init() {
         let d = UserDefaults.standard
@@ -84,6 +88,8 @@ final class Prefs: ObservableObject {
         roundedCorners   = flag("prefRoundedCorners")
         look          = Theme.shared.look.rawValue   // stored value, or MYNOTCH_LOOK (not saved)
         notchHidden = d.bool(forKey: "prefNotchHidden")
+        realVisualizer      = flag("prefRealVisualizer")
+        listeningModeAlerts = flag("prefListeningModeAlerts")
     }
 
     private func set(_ v: Bool, _ key: String) { UserDefaults.standard.set(v, forKey: key) }

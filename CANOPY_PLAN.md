@@ -27,9 +27,9 @@ Claude/Codex pop-ups, auto-updater, haptics, settings panel.
 | Three looks: Liquid Glass, Light, Dark | DONE (merged; not yet seen on screen) |
 | Audio output picker (AirPods / HomePod / AirPlay) | DONE (merged; not yet seen on screen) |
 | Charging pop-up | had it |
-| AirPods battery + volume the moment they connect | had battery; volume level TODO wave 2 |
-| AirPods listening mode (noise control) changes | TODO wave 2 |
-| Real audio-reactive waveform visualizer | TODO wave 2 (needs audio capture permission) |
+| AirPods battery + volume the moment they connect | DONE wave 2: card shows output volume (bar + number) from VolumeControl snapshot; not seen on real AirPods yet |
+| AirPods listening mode (noise control) changes | DONE wave 2 (ListeningMode.swift): polls private IOBluetoothDevice.listeningMode 1 Hz while an ANC headset is connected; value mapping unverified on real AirPods |
+| Real audio-reactive waveform visualizer | DONE wave 2 (AudioVisualizer.swift): Core Audio process tap + vDSP FFT, 8 bands, falls back to fake bars |
 | Per-app EQ | TODO wave 3 (CoreAudio process taps) |
 | Face ID unlock with liveness + auto-lock | TODO wave 3: hand off to Mac ID (Sammy's own Glance fork) |
 | Notchless Macs: builds its own island | TODO wave 2 (check current fallback) |
