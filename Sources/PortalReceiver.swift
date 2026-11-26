@@ -28,6 +28,7 @@ enum PortalStyle: String, CaseIterable, Codable {
 struct PortalArrival {
     enum Kind: String { case image, video, file, text }
     let kind: Kind
+    var name: String = ""
     let url: URL?          // saved file (nil for pure clipboard text)
     let text: String?      // clipboard text, if any
     let style: PortalStyle
@@ -71,8 +72,10 @@ final class PortalReceiver: ObservableObject {
             let params = NWParameters.tcp
             params.includePeerToPeer = true
             let l = try NWListener(using: params)
+            var txt = NWTXTRecord()
+            txt["v"] = "2"; txt["platform"] = "mac"; txt["name"] = Host.current().localizedName ?? "Mac"
             l.service = NWListener.Service(name: Host.current().localizedName ?? "Mac",
-                                           type: Self.serviceType)
+                                           type: Self.serviceType, txtRecord: txt)
             l.newConnectionHandler = { [weak self] conn in self?.accept(conn) }
             l.stateUpdateHandler = { state in
                 if case .failed(let err) = state {
@@ -168,7 +171,8 @@ final class PortalReceiver: ObservableObject {
         let k = PortalArrival.Kind(rawValue: kind) ?? .file
         let st = PortalStyle(rawValue: style) ?? .rainbow
         let thumb: NSImage? = (k == .image) ? file.flatMap { NSImage(contentsOf: $0) } : nil
-        let arrival = PortalArrival(kind: k, url: file, text: text, style: st, thumbnail: thumb)
+        let arrival = PortalArrival(kind: k, name: file?.lastPathComponent ?? "Clipboard",
+                                    url: file, text: text, style: st, thumbnail: thumb)
         DispatchQueue.main.async {
             if let text, !text.isEmpty {
                 NSPasteboard.general.clearContents()
@@ -177,6 +181,63 @@ final class PortalReceiver: ObservableObject {
             self.approach = 0
             PortalOverlay.shared.land(arrival)
         }
+    }
+
+    // MARK: v2 (see PORTAL_PROTOCOL.md): preview first, file streams behind it
+
+    struct Meta {
+        let id: String, kind: PortalArrival.Kind, name: String, size: Int
+        let style: PortalStyle, preview: NSImage?, index: Int
+    }
+
+    static func meta(from m: [String: Any]) -> Meta? {
+        guard let id = m["id"] as? String else { return nil }
+        var preview: NSImage?
+        if let b64 = m["preview"] as? String, let d = Data(base64Encoded: b64) { preview = NSImage(data: d) }
+        return Meta(id: id, kind: PortalArrival.Kind(rawValue: (m["kind"] as? String) ?? "file") ?? .file,
+                    name: (m["name"] as? String) ?? "Portal", size: (m["size"] as? Int) ?? 0,
+                    style: PortalStyle(rawValue: (m["style"] as? String) ?? "rainbow") ?? .rainbow,
+                    preview: preview, index: (m["index"] as? Int) ?? 0)
+    }
+
+    /// Finger is dragging on the phone: the top card peeks in from the edge.
+    func carry(_ meta: Meta?, p: Double) {
+        DispatchQueue.main.async {
+            self.approach = p
+            PortalOverlay.shared.carry(preview: meta?.preview, kind: meta?.kind, p: p)
+        }
+    }
+
+    func carryCancel() {
+        DispatchQueue.main.async { self.approach = 0; PortalOverlay.shared.carryCancel() }
+    }
+
+    /// Released: the landing starts now, while the bytes are still on the way.
+    func launch(_ meta: Meta) {
+        DispatchQueue.main.async { self.approach = 0; PortalOverlay.shared.launch(meta) }
+    }
+
+    func progress(_ id: String, _ fraction: Double) {
+        DispatchQueue.main.async { PortalOverlay.shared.progress[id] = fraction }
+    }
+
+    /// Every byte of a v2 item has arrived.
+    func complete(_ meta: Meta, file: URL?, text: String?) {
+        let thumb: NSImage? = meta.preview ?? ((meta.kind == .image) ? file.flatMap { NSImage(contentsOf: $0) } : nil)
+        let arrival = PortalArrival(kind: meta.kind, name: file?.lastPathComponent ?? meta.name,
+                                    url: file, text: text, style: meta.style, thumbnail: thumb)
+        DispatchQueue.main.async {
+            if let text, !text.isEmpty {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            }
+            PortalOverlay.shared.complete(meta.id, arrival)
+        }
+    }
+
+    func abort(_ ids: [String]) {
+        guard !ids.isEmpty else { return }
+        DispatchQueue.main.async { ids.forEach { PortalOverlay.shared.abort($0) } }
     }
 
     static func safeName(_ s: String) -> String {
@@ -215,6 +276,12 @@ final class PortalSession {
         var text = Data()
     }
     private var pending: Incoming?
+    // v2
+    private var metas: [String: PortalReceiver.Meta] = [:]
+    private var carrying = false, released = false
+    private var launched = Set<String>(), completed = Set<String>()
+    private var pendingID: String?
+    private var lastProgress = Date.distantPast
     private static let maxItem = 4 << 30            // 4 GB
     var onClose: (() -> Void)?
 
@@ -243,12 +310,13 @@ final class PortalSession {
             try? p.handle?.close(); try? FileManager.default.removeItem(at: u)
         }
         pending = nil
+        receiver.abort(Array(launched.subtracting(completed)))
         if authed { receiver.setApproach(0) }
         onClose?()
     }
 
     private func read() {
-        conn.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, done, err in
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 4 << 20) { [weak self] data, _, done, err in
             guard let self else { return }
             if let data, !data.isEmpty { self.buffer.append(data); self.process() }
             if done || err != nil { self.conn.cancel(); return }
@@ -271,12 +339,24 @@ final class PortalSession {
                 buffer.removeFirst(n)
                 p.remaining -= n
                 if let h = p.handle { h.write(Data(chunk)) } else { p.text.append(chunk) }
+                if let id = pendingID, let m = metas[id], m.size > 0, Date().timeIntervalSince(lastProgress) > 0.05 {
+                    lastProgress = Date()
+                    receiver.progress(id, 1 - Double(p.remaining) / Double(m.size))
+                }
                 if p.remaining > 0 { pending = p; return }
                 pending = nil
                 try? p.handle?.close()
                 let text = p.url == nil ? String(data: p.text, encoding: .utf8) : p.clip
-                receiver.finishItem(kind: p.kind, file: p.url, text: text, style: p.style)
-                send(["t": "done"])
+                if let id = pendingID, let m = metas[id] {
+                    pendingID = nil
+                    completed.insert(id)
+                    if !launched.contains(id) { launched.insert(id); receiver.launch(m) }
+                    receiver.complete(m, file: p.url, text: text)
+                    send(["t": "done", "id": id])
+                } else {
+                    receiver.finishItem(kind: p.kind, file: p.url, text: text, style: p.style)
+                    send(["t": "done"])
+                }
                 continue
             }
             guard let nl = buffer.firstIndex(of: 0x0A) else {
@@ -300,7 +380,7 @@ final class PortalSession {
             if receiver.isPaired(id) {
                 authed = true
                 receiver.connected(deviceName)
-                send(["t": "ok", "mac": Host.current().localizedName ?? "Mac"])
+                send(["t": "ok", "v": 2, "platform": "mac", "mac": Host.current().localizedName ?? "Mac"])
             } else {
                 receiver.showPairCode(for: deviceName)
                 send(["t": "pair"])
@@ -310,7 +390,7 @@ final class PortalSession {
             if receiver.checkCode(code, id: id, name: deviceName) {
                 authed = true
                 receiver.connected(deviceName)
-                send(["t": "ok", "mac": Host.current().localizedName ?? "Mac"])
+                send(["t": "ok", "v": 2, "platform": "mac", "mac": Host.current().localizedName ?? "Mac"])
             } else {
                 send(["t": "bad"])
             }
@@ -332,6 +412,48 @@ final class PortalSession {
             }
             pending = Incoming(kind: kind, style: (m["style"] as? String) ?? "rainbow",
                                clip: m["clip"] as? String, remaining: size, url: url, handle: handle)
+        case "meta":
+            guard authed, let meta = PortalReceiver.meta(from: m) else { return }
+            metas[meta.id] = meta
+            if released {
+                if !launched.contains(meta.id) { launched.insert(meta.id); receiver.launch(meta) }
+            } else if carrying, meta.index == 0 {
+                receiver.carry(meta, p: receiver.approach)
+            }
+        case "carry":
+            guard authed else { return }
+            let top = metas.values.first { $0.index == 0 && !launched.contains($0.id) }
+            switch (m["phase"] as? String) ?? "" {
+            case "begin":
+                carrying = true; released = false
+                receiver.carry(top, p: (m["p"] as? Double) ?? 0)
+            case "move":
+                receiver.carry(top, p: (m["p"] as? Double) ?? 0)
+            case "release":
+                carrying = false; released = true
+                for meta in metas.values.sorted(by: { $0.index < $1.index }) where !launched.contains(meta.id) {
+                    launched.insert(meta.id); receiver.launch(meta)
+                }
+            case "cancel":
+                carrying = false; released = false
+                metas = metas.filter { launched.contains($0.key) }
+                receiver.carryCancel()
+            default: break
+            }
+        case "body":
+            guard authed, let id = m["id"] as? String, let meta = metas[id],
+                  let size = m["size"] as? Int, size >= 0, size <= Self.maxItem else { conn.cancel(); return }
+            var url: URL?, handle: FileHandle?
+            if meta.kind == .text {
+                guard size <= 8 << 20 else { conn.cancel(); return }
+            } else {
+                let u = receiver.beginItem(name: meta.name)
+                url = u; handle = try? FileHandle(forWritingTo: u)
+                guard handle != nil else { conn.cancel(); return }
+            }
+            pendingID = id
+            pending = Incoming(kind: meta.kind.rawValue, style: meta.style.rawValue, clip: nil,
+                               remaining: size, url: url, handle: handle)
         case "ping":
             send(["t": "pong"])
         default:

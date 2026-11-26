@@ -24,12 +24,22 @@ final class PortalOverlay: ObservableObject {
         let land: CGPoint          // view coords (top-left origin)
         let notch: CGPoint
         let screenSize: CGSize
+        var itemID: String? = nil     // v2: launched from a preview before the bytes arrive
     }
 
     /// Several can be in the air at once when the phone throws a stack.
     @Published var flights: [Flight] = []
     @Published var thumbs: [UUID: NSImage] = [:]
     @Published var glow: Double = 0
+    /// v2: when each launched item's bytes finished arriving (nil = still streaming).
+    @Published var readyAt: [UUID: Date] = [:]
+    /// v2: 0…1 per item id while its body streams in.
+    @Published var progress: [String: Double] = [:]
+    /// v2: the card peeking in from the edge while the phone is still dragging.
+    @Published var carryImage: NSImage?
+    @Published var carryKind: PortalArrival.Kind?
+    @Published var carryP: Double = 0
+    @Published var carrying = false
 
     private var panel: NSPanel?
     private var host: NSHostingView<PortalOverlayView>?
@@ -87,7 +97,67 @@ final class PortalOverlay: ObservableObject {
 
     // MARK: Landing
 
+    // MARK: v2 carry / launch / complete
+
+    func carry(preview: NSImage?, kind: PortalArrival.Kind?, p: Double) {
+        hideGlowWork?.cancel()
+        if flights.isEmpty { ensurePanel(on: Self.cursorScreen) }
+        if let preview { carryImage = preview }
+        if let kind { carryKind = kind }
+        carrying = true
+        carryP = p
+        glow = p
+    }
+
+    func carryCancel() {
+        carrying = false; carryImage = nil; carryKind = nil; carryP = 0
+        showApproach(0)
+    }
+
+    /// Released on the phone: the landing starts now from the preview.
+    func launch(_ m: PortalReceiver.Meta) {
+        let placeholder = PortalArrival(kind: m.kind, name: m.name, url: nil, text: nil,
+                                        style: m.style, thumbnail: m.preview)
+        carrying = false; carryImage = nil; carryKind = nil; carryP = 0
+        _ = startFlight(placeholder, itemID: m.id)
+    }
+
+    /// The bytes for a launched item are all here: finish the landing.
+    func complete(_ itemID: String, _ a: PortalArrival) {
+        progress[itemID] = nil
+        guard let fl = flights.first(where: { $0.itemID == itemID }) else { land(a); return }
+        if thumbs[fl.id] == nil {
+            if let t = a.thumbnail { thumbs[fl.id] = t } else if let url = a.url { loadThumb(url, for: fl.id) }
+        }
+        let now = Date()
+        readyAt[fl.id] = now
+        let elapsed = now.timeIntervalSince(fl.start)
+        // Arrived before the card finished landing: no visible wait at all.
+        let wait = elapsed < Self.holdEnd ? Self.total - elapsed : Self.total - Self.holdEnd
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, wait)) { [weak self] in
+            self?.finish(a, id: fl.id)
+        }
+    }
+
+    /// The connection dropped before this item arrived.
+    func abort(_ itemID: String) {
+        progress[itemID] = nil
+        guard let fl = flights.first(where: { $0.itemID == itemID }) else { return }
+        flights.removeAll { $0.id == fl.id }
+        thumbs[fl.id] = nil; readyAt[fl.id] = nil
+        if flights.isEmpty && glow == 0 { panel?.orderOut(nil) }
+        Toasts.shared.show(title: "Didn't arrive", subtitle: fl.arrival.name, icon: "exclamationmark.triangle",
+                           sound: nil, badge: nil)
+    }
+
     func land(_ a: PortalArrival) {
+        let fl = startFlight(a, itemID: nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.total) { [weak self] in
+            self?.finish(a, id: fl.id)
+        }
+    }
+
+    private func startFlight(_ a: PortalArrival, itemID: String?) -> Flight {
         // While others are still out, keep using their screen.
         let screen = flights.isEmpty ? Self.cursorScreen : (panel?.screen ?? Self.cursorScreen)
         ensurePanel(on: screen)
@@ -104,7 +174,8 @@ final class PortalOverlay: ObservableObject {
         let notch = CGPoint(x: size.width / 2, y: NotchState.shared.notchSize.height / 2)
 
         glow = 0
-        let fl = Flight(arrival: a, start: Date(), land: pt, notch: notch, screenSize: size)
+        var fl = Flight(arrival: a, start: Date(), land: pt, notch: notch, screenSize: size)
+        fl.itemID = itemID
         if let t = a.thumbnail { thumbs[fl.id] = t } else if let url = a.url { loadThumb(url, for: fl.id) }
         flights.append(fl)
 
@@ -114,14 +185,12 @@ final class PortalOverlay: ObservableObject {
             }
             NSSound(named: "Pop")?.play()
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.total) { [weak self] in
-            self?.finish(a, id: fl.id)
-        }
+        return fl
     }
 
     private func finish(_ a: PortalArrival, id: UUID) {
         flights.removeAll { $0.id == id }
-        thumbs[id] = nil
+        thumbs[id] = nil; readyAt[id] = nil
         if flights.isEmpty && glow == 0 { panel?.orderOut(nil) }
         let from = PortalReceiver.shared.connectedName ?? "iPhone"
         if let url = a.url {
@@ -173,16 +242,61 @@ struct PortalOverlayView: View {
         ZStack(alignment: .topLeading) {
             Color.clear
             EdgeGlow(p: model.glow)
+            if model.carrying { CarryCard(image: model.carryImage, kind: model.carryKind, p: model.carryP) }
             ForEach(model.flights) { f in
                 TimelineView(.animation) { tl in
-                    let t = tl.date.timeIntervalSince(f.start)
-                    FlightFrame(f: f, t: t, thumb: model.thumbs[f.id])
+                    let raw = tl.date.timeIntervalSince(f.start)
+                    FlightFrame(f: f, t: Self.effectiveTime(f, raw, model.readyAt[f.id]),
+                                thumb: model.thumbs[f.id],
+                                waiting: f.itemID != nil && model.readyAt[f.id] == nil,
+                                progress: f.itemID.flatMap { model.progress[$0] })
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .allowsHitTesting(false)
         .ignoresSafeArea()
+    }
+
+    /// A v2 card that lands before its bytes do waits at the landing spot,
+    /// then carries on (absorb into the notch) the moment they arrive.
+    static func effectiveTime(_ f: PortalOverlay.Flight, _ raw: Double, _ ready: Date?) -> Double {
+        guard f.itemID != nil else { return raw }
+        guard let ready else { return min(raw, PortalOverlay.holdEnd) }
+        let shift = max(0, ready.timeIntervalSince(f.start) - PortalOverlay.holdEnd)
+        return max(min(raw, PortalOverlay.holdEnd), raw - shift)
+    }
+}
+
+/// While the finger is still dragging on the phone, the card peeks in from
+/// the left edge of the screen you're looking at, following the drag.
+private struct CarryCard: View {
+    let image: NSImage?
+    let kind: PortalArrival.Kind?
+    let p: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            let m = NSEvent.mouseLocation
+            let screenH = geo.size.height
+            let y = min(max(screenH - (m.y - (NSScreen.screens.first { NSMouseInRect(m, $0.frame, false) }?.frame.minY ?? 0)) + 40, 160), screenH - 160)
+            let x = -110 + 200 * CGFloat(p)
+            Group {
+                if let image {
+                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                        .frame(width: 150, height: 150).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                } else {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.88))
+                        .frame(width: 150, height: 120)
+                        .overlay(Image(systemName: kind == .text ? "doc.on.clipboard.fill" : "doc.fill")
+                            .font(.system(size: 30)).foregroundStyle(.white))
+                }
+            }
+            .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
+            .rotationEffect(.degrees(-10 + 10 * p))
+            .position(x: x, y: y)
+            .animation(.spring(response: 0.22, dampingFraction: 0.85), value: p)
+        }
     }
 }
 
@@ -208,6 +322,8 @@ private struct FlightFrame: View {
     let f: PortalOverlay.Flight
     let t: Double
     let thumb: NSImage?
+    var waiting = false
+    var progress: Double? = nil
 
     private var style: PortalStyle { f.arrival.style }
 
@@ -228,6 +344,18 @@ private struct FlightFrame: View {
                 .rotationEffect(.degrees(pose.rotation))
                 .opacity(pose.opacity)
                 .position(pose.center)
+            // Landed but the file is still streaming in: a thin progress bar under it.
+            if waiting && t >= PortalOverlay.flyEnd {
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.18))
+                    Capsule().fill(Color.white)
+                        .frame(width: 140 * CGFloat(max(0.04, min(1, progress ?? 0))))
+                }
+                .frame(width: 140, height: 4)
+                .shadow(color: .black.opacity(0.5), radius: 4)
+                .position(x: f.land.x, y: f.land.y + 150)
+                .animation(.easeOut(duration: 0.15), value: progress ?? 0)
+            }
         }
     }
 
@@ -455,7 +583,7 @@ private struct ItemCard: View {
                         Image(nsImage: thumb ?? (arrival.url.map { NSWorkspace.shared.icon(forFile: $0.path) }
                                                   ?? NSImage(systemSymbolName: "doc.fill", accessibilityDescription: nil)!))
                             .resizable().aspectRatio(contentMode: .fit).frame(width: 84, height: 84)
-                        Text(arrival.url?.lastPathComponent ?? "File")
+                        Text(arrival.url?.lastPathComponent ?? (arrival.name.isEmpty ? "File" : arrival.name))
                             .font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white)
                             .lineLimit(2).multilineTextAlignment(.center)
                     }
