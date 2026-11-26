@@ -10,6 +10,7 @@
 		02292A7C16E34C27148A43BD /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A462FDB7173B0FB347EEAA8 /* ContentView.swift */; };
 		0BB1F9C4D54AC01A92243CCB /* PortalClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF078697215D18A341F7435B /* PortalClient.swift */; };
 		4042EB5DA64920BF986E93B4 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 922A1DE31CB2F8FA8ADF3BDA /* ShareViewController.swift */; };
+		4C4E6E8C1EEF5D2FD3089048 /* PortalInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63F24FE48681484519D22EB5 /* PortalInbox.swift */; };
 		59432E2DAA1FC4CACA9D9705 /* SharedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C358A33D8F7283D129ABE8F2 /* SharedStore.swift */; };
 		60C4399FD1D2B8F1EA9D7ECC /* PortalItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A1B0DFF1DBEB11C7B3BD97 /* PortalItem.swift */; };
 		816D093A0560F340C42FE193 /* SharedUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 496D360E1FC54E7A8EC46415 /* SharedUI.swift */; };
@@ -52,6 +53,7 @@
 		496D360E1FC54E7A8EC46415 /* SharedUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedUI.swift; sourceTree = "<group>"; };
 		55D4B95C27DFD9C3245A2D8F /* Portal.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Portal.entitlements; sourceTree = "<group>"; };
 		5CD7B4DE4AEE60EFD2E541A4 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
+		63F24FE48681484519D22EB5 /* PortalInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortalInbox.swift; sourceTree = "<group>"; };
 		7A2FABEB8A2ABE0617E4760D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		81D091CD8E5E98C3DADDA033 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		922A1DE31CB2F8FA8ADF3BDA /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
@@ -101,6 +103,7 @@
 				81D091CD8E5E98C3DADDA033 /* Info.plist */,
 				27FA9661372FD06E13B8DECD /* Intents.swift */,
 				55D4B95C27DFD9C3245A2D8F /* Portal.entitlements */,
+				63F24FE48681484519D22EB5 /* PortalInbox.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -226,6 +229,7 @@
 				02292A7C16E34C27148A43BD /* ContentView.swift in Sources */,
 				EAA49FECFE7C5E0F3AEF3097 /* Intents.swift in Sources */,
 				0BB1F9C4D54AC01A92243CCB /* PortalClient.swift in Sources */,
+				4C4E6E8C1EEF5D2FD3089048 /* PortalInbox.swift in Sources */,
 				60C4399FD1D2B8F1EA9D7ECC /* PortalItem.swift in Sources */,
 				59432E2DAA1FC4CACA9D9705 /* SharedStore.swift in Sources */,
 				CCCFDB483C7C2D80E1392041 /* SharedUI.swift in Sources */,
@@ -254,6 +258,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Portal;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Portal finds your Mac on this network so you can throw photos, files and text onto it.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Photos and videos your Mac sends with Portal are saved to your library.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
@@ -279,6 +284,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Portal;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Portal finds your Mac on this network so you can throw photos, files and text onto it.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Photos and videos your Mac sends with Portal are saved to your library.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;

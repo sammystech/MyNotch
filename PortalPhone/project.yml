@@ -39,12 +39,15 @@ targets:
         INFOPLIST_KEY_UIUserInterfaceStyle: Dark
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Portal finds your Mac on this network so you can throw photos, files and text onto it."
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "Photos and videos your Mac sends with Portal are saved to your library."
     info:
       path: App/Info.plist
       properties:
         NSBonjourServices: ["_mynotchportal._tcp"]
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
   PortalShare:
     type: app-extension
     platform: iOS

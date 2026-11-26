@@ -128,7 +128,11 @@ final class HitContainerView: NSView {
         let p = convert(sender.draggingLocation, from: nil)
         let top = CGPoint(x: p.x, y: bounds.height - p.y)   // SwiftUI's top-left space
         let air = NotchState.shared.airDropRect
-        return (!air.isEmpty && air.insetBy(dx: -4, dy: -4).contains(top)) ? .airdrop : .tray
+        if !air.isEmpty && air.insetBy(dx: -4, dy: -4).contains(top) { return .airdrop }
+        for (id, r) in NotchState.shared.phoneRects where !r.isEmpty && r.insetBy(dx: -4, dy: -4).contains(top) {
+            return .phone(id)
+        }
+        return .tray
     }
 
     private func trackTarget(_ sender: NSDraggingInfo) {
@@ -226,8 +230,11 @@ final class NotchController {
         container.onDragEnter = { [weak self] in self?.beginFileDrag() }
         container.onDragExit  = { [weak self] in self?.endFileDrag() }
         container.onDrop = { [weak self] urls, target in
-            if target == .airdrop { ShelfController.shared.airDrop(urls) }
-            else { ShelfController.shared.add(urls) }
+            switch target {
+            case .airdrop: ShelfController.shared.airDrop(urls)
+            case .phone(let id): PortalSender.shared.send(urls, toPeerID: id)
+            case .tray: ShelfController.shared.add(urls)
+            }
             self?.endFileDrag(keepOpen: true)
         }
 

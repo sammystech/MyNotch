@@ -21,7 +21,7 @@ final class Prefs: ObservableObject {
     /// Spinning record in the Music tab; off = Apple Music-style album art.
     @Published var vinyl: Bool { didSet { set(vinyl, "prefVinyl") } }
     /// Receive things thrown from the iPhone Portal app.
-    @Published var portal: Bool { didSet { set(portal, "prefPortal"); PortalReceiver.shared.sync() } }
+    @Published var portal: Bool { didSet { set(portal, "prefPortal"); PortalReceiver.shared.sync(); PortalSender.shared.sync() } }
     /// Time-synced lyrics in the Music tab and on the lock screen.
     @Published var lyrics: Bool { didSet { set(lyrics, "prefLyrics"); LyricsController.shared.sync() } }
     /// Lock screen: the album art fills the whole screen behind the player.

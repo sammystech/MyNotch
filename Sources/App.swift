@@ -28,9 +28,10 @@ final class NotchState: ObservableObject {
     @Published var dragActive = false         // a file drag is hovering the notch
     @Published var shelfHasFiles = false      // shelf non-empty → hover auto-opens, panel grows
     @Published var fileDragArmed = false      // a file drag is happening ANYWHERE on screen
-    enum DropTarget { case tray, airdrop }
+    enum DropTarget: Equatable { case tray, airdrop, phone(String) }
     @Published var dropTarget: DropTarget?    // which drop box the dragged file is over
     var airDropRect: CGRect = .zero           // AirDrop box, window coords (top-left origin)
+    var phoneRects: [String: CGRect] = [:]    // Portal phone boxes by peer id, same coords
     var debugPinned = false                   // MYNOTCH_PIN=1: never auto-close (testing)
     var debugFakeDrag = false                 // MYNOTCH_FAKEDRAG=1: hold the armed state (testing)
     @Published var hud: HUDState?             // volume/brightness pill showing in the island
@@ -109,7 +110,7 @@ final class NotchState: ObservableObject {
 
 // MARK: - App delegate / lifecycle
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var controller: NotchController!
     private var hideMenuItem: NSMenuItem!
     private var statusItem: NSStatusItem!
@@ -209,6 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LockScreenMusic.shared.start()             // Now Playing card on the lock screen
         LyricsController.shared.sync()             // synced lyrics follow the playing track
         PortalReceiver.shared.sync()               // iPhone Portal → files land on the Mac
+        PortalSender.shared.sync()                 // …and Mac → iPhone while Portal is open there
         HookInstaller.refreshInstalledScripts()    // keep Claude/Codex pop-up scripts current
         FocusMonitor.shared.sync()                 // active Focus -> symbol + pop-up
         ScreenCorners.shared.sync()                // rounded bottom screen corners
@@ -305,6 +307,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let u = env["MYNOTCH_OPENURL"], let url = URL(string: u) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { Toasts.shared.handle(url) }
         }
+        // MYNOTCH_SENDTEST=<file path | text:…>: send it to the first phone found,
+        // print SENDTEST done/failed, quit. MYNOTCH_PAIRCODE=1234 answers a pair request.
+        if let spec = env["MYNOTCH_SENDTEST"] {
+            let src: PortalSender.Source = spec.hasPrefix("text:") ? .text(String(spec.dropFirst(5)))
+                                                                    : .file(URL(fileURLWithPath: spec))
+            func line(_ s: String) { print("SENDTEST " + s); fflush(stdout) }
+            var cancel: AnyCancellable?
+            cancel = PortalSender.shared.$peers.compactMap(\.first).first().sink { peer in
+                line("peer \(peer.name) platform=\(peer.platform)")
+                let t0 = Date()
+                PortalSender.shared.send([src], to: peer) { sent, total in
+                    line(sent == total ? String(format: "done %d/%d in %.2fs", sent, total, Date().timeIntervalSince(t0))
+                                       : "failed \(sent)/\(total)")
+                    exit(sent == total ? 0 : 1)
+                }
+                _ = cancel
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60) { line("failed: no phone found / timeout"); exit(2) }
+        }
         if env["MYNOTCH_FAKEDRAG"] == "1" {
             NotchState.shared.debugFakeDrag = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { NotchState.shared.fileDragArmed = true }
@@ -344,7 +365,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit My Notch", action: #selector(quit), keyEquivalent: "q"))
         menu.items.forEach { $0.target = self }
+        menu.delegate = self
         statusItem.menu = menu
+    }
+
+    /// "Send Clipboard to <phone>" for every phone with Portal open, rebuilt each time the menu opens.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let tag = 0x504F5254
+        menu.items.filter { $0.tag == tag }.forEach(menu.removeItem)
+        let peers = PortalSender.shared.peers
+        guard !peers.isEmpty, let quit = menu.items.lastIndex(where: { $0.isSeparatorItem }) else { return }
+        var at = quit
+        for p in peers {
+            let item = NSMenuItem(title: "Send Clipboard to \(p.name)", action: #selector(sendClipboard(_:)), keyEquivalent: "")
+            item.target = self; item.tag = tag; item.representedObject = p.id
+            menu.insertItem(item, at: at); at += 1
+        }
+        let sep = NSMenuItem.separator(); sep.tag = tag
+        menu.insertItem(sep, at: at)
+    }
+
+    @objc private func sendClipboard(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String,
+              let p = PortalSender.shared.peers.first(where: { $0.id == id }) else { return }
+        PortalSender.shared.sendClipboard(to: p)
     }
 
     // MARK: Launch at login

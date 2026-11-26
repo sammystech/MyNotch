@@ -151,11 +151,16 @@ final class ShelfController: ObservableObject {
 struct ShelfPanel: View {
     @ObservedObject var controller: ShelfController
     @ObservedObject private var state = NotchState.shared
+    @ObservedObject private var portal = PortalSender.shared
 
     var body: some View {
         HStack(spacing: 8) {
-            AirDropBox(controller: controller)
-                .frame(width: 92)
+            // Phones with Portal open stack under AirDrop, one drop box each.
+            VStack(spacing: 6) {
+                AirDropBox(controller: controller, compact: !portal.peers.isEmpty)
+                ForEach(portal.peers) { PhoneBox(peer: $0, controller: controller) }
+            }
+            .frame(width: 92)
             TrayBox(controller: controller)
         }
         .padding(.vertical, 2)
@@ -188,6 +193,7 @@ private struct DropBox: ViewModifier {
 
 private struct AirDropBox: View {
     @ObservedObject var controller: ShelfController
+    var compact = false
     @ObservedObject private var state = NotchState.shared
 
     var body: some View {
@@ -196,7 +202,7 @@ private struct AirDropBox: View {
             // Click = AirDrop everything on the tray.
             controller.airDrop(controller.items.map(\.url))
         } label: {
-            VStack(spacing: 8) {
+            VStack(spacing: compact ? 4 : 8) {
                 ZStack {
                     Circle()
                         .fill(LinearGradient(colors: [Color(red: 0.25, green: 0.62, blue: 1),
@@ -207,7 +213,7 @@ private struct AirDropBox: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(.white)
                 }
-                .frame(width: 38, height: 38)
+                .frame(width: compact ? 28 : 38, height: compact ? 28 : 38)
                 .shadow(color: Color.blue.opacity(targeted ? 0.6 : 0.25), radius: targeted ? 10 : 5)
                 .scaleEffect(targeted ? 1.1 : 1)
                 Text("AirDrop")
@@ -226,6 +232,51 @@ private struct AirDropBox: View {
                 .onAppear { state.airDropRect = g.frame(in: .global) }
                 .onChange(of: g.frame(in: .global)) { _, f in state.airDropRect = f }
                 .onDisappear { state.airDropRect = .zero }
+        })
+    }
+}
+
+/// A phone running Portal: drop files on it to send them there; click sends
+/// everything on the tray.
+private struct PhoneBox: View {
+    let peer: PortalPeer
+    @ObservedObject var controller: ShelfController
+    @ObservedObject private var state = NotchState.shared
+    @ObservedObject private var portal = PortalSender.shared
+
+    var body: some View {
+        let targeted = state.dropTarget == .phone(peer.id)
+        let busy = portal.busy.contains(peer.id)
+        Button {
+            portal.send(controller.items.map(\.url), to: peer)
+        } label: {
+            VStack(spacing: 4) {
+                ZStack {
+                    Circle().fill(Color.ink.opacity(targeted ? 0.22 : 0.1))
+                    Image(systemName: busy ? "arrow.up.circle" : "iphone")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.ink.opacity(targeted ? 1 : 0.85))
+                }
+                .frame(width: 28, height: 28)
+                .scaleEffect(targeted ? 1.1 : 1)
+                Text(peer.name)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundColor(.ink.opacity(targeted ? 1 : 0.75))
+                    .lineLimit(1).truncationMode(.middle)
+                    .padding(.horizontal, 6)
+            }
+            .modifier(DropBox(dragging: state.dragActive, targeted: targeted, dashed: true))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(PressStyle(scale: 0.96))
+        .disabled(controller.items.isEmpty && !state.dragActive)
+        .help(controller.items.isEmpty ? "Drop files here to send them to \(peer.name)"
+                                       : "Send everything on the tray to \(peer.name)")
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { state.phoneRects[peer.id] = g.frame(in: .global) }
+                .onChange(of: g.frame(in: .global)) { _, f in state.phoneRects[peer.id] = f }
+                .onDisappear { state.phoneRects[peer.id] = nil }
         })
     }
 }
@@ -304,6 +355,7 @@ private struct TrayFileView: View {
     @ObservedObject var controller: ShelfController
     var justLanded: Bool = false
     @StateObject private var hover = HoverBox()
+    @ObservedObject private var portal = PortalSender.shared
 
     var body: some View {
         VStack(spacing: 4) {
@@ -365,6 +417,9 @@ private struct TrayFileView: View {
             Button("Open") { controller.open(item) }
             Button("Show in Finder") { controller.revealInFinder(item) }
             Button("AirDrop") { controller.airDrop([item.url]) }
+            ForEach(portal.peers) { peer in
+                Button("Send to \(peer.name)") { portal.send([item.url], to: peer) }
+            }
             Divider()
             Button("Remove from Tray") { controller.remove(item) }
         }
