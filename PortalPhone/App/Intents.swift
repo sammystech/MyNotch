@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// Tap: e.g. "Get Latest Screenshot → Send to Mac". Runs without opening Portal.
 struct SendToMacIntent: AppIntent {
     static var title: LocalizedStringResource = "Send to Mac"
-    static var description = IntentDescription("Throws files or photos onto your Mac with Portal.")
+    static var description = IntentDescription("Throws files or photos onto your computer with Portal.")
     static var openAppWhenRun = false
 
     @Parameter(title: "Files", supportedContentTypes: [.item])
@@ -32,7 +32,7 @@ struct SendToMacIntent: AppIntent {
 /// Sends whatever text is on the iPhone clipboard to the Mac's clipboard.
 struct SendClipboardIntent: AppIntent {
     static var title: LocalizedStringResource = "Send Clipboard to Mac"
-    static var description = IntentDescription("Copies your iPhone clipboard onto your Mac.")
+    static var description = IntentDescription("Copies your phone's clipboard onto your computer.")
     static var openAppWhenRun = false
 
     @MainActor
