@@ -124,6 +124,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if LyricsController.runDebugTestIfRequested() { return }   // MYNOTCH_LYRICSTEST: headless, quits
+        if let dir = ProcessInfo.processInfo.environment["MYNOTCH_LOCKRENDER"] {  // lock-screen layouts → PNGs, quit
+            LockScreenRender.run(into: dir); return
+        }
         if AudioVisualizer.runDebugTestIfRequested() { return }    // MYNOTCH_VISTEST=seconds: headless tap, quits
         if ProcessInfo.processInfo.environment["MYNOTCH_LMTEST"] == "1" {   // headset listening modes, quits
             ListeningMode.describe().forEach { FileHandle.standardError.write(("LM " + $0 + "\n").data(using: .utf8)!) }

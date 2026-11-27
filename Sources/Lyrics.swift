@@ -501,16 +501,29 @@ struct LockArtBackdrop: View {
     var body: some View {
         ZStack {
             Color.black
-            if let soft {
-                Image(nsImage: soft).resizable().interpolation(.high).scaledToFill()
-                    .scaleEffect(1.15)
-                    .transition(.opacity)
+            // Drawn in an overlay so the square art can't grow the backdrop
+            // past the screen (that pushed the clock off the top).
+            Color.clear.overlay {
+                if let soft {
+                    Image(nsImage: soft).resizable().interpolation(.high).scaledToFill()
+                        .scaleEffect(1.15)
+                        .transition(.opacity)
+                }
             }
-            LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0),
+            .clipped()
+            LinearGradient(stops: [.init(color: .black.opacity(0.45), location: 0),
                                    .init(color: .black.opacity(0.2), location: 0.4),
-                                   .init(color: .black.opacity(0.7), location: 1)],
+                                   .init(color: .black.opacity(0.55), location: 1)],
                            startPoint: .top, endPoint: .bottom)
         }
+        // Fade out at the bottom so macOS's own avatar + password field show
+        // through untouched: you always see where you're typing.
+        .mask(LinearGradient(stops: [.init(color: .black, location: 0),
+                                     .init(color: .black, location: 0.66),
+                                     .init(color: .clear, location: 0.80)],
+                             startPoint: .top, endPoint: .bottom))
+        // The art covers the system clock, so draw the time in its place.
+        .overlay(alignment: .top) { LockClock().padding(.top, 54) }
         .ignoresSafeArea()
         .opacity(controller.now == nil ? 0 : 1)
         .animation(.easeInOut(duration: 0.5), value: soft)
@@ -522,10 +535,8 @@ struct LockArtBackdrop: View {
         guard let cg = controller.artwork?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
             soft = nil; return
         }
-        DispatchQueue.global(qos: .userInitiated).async {
-            let img = Self.shrink(cg, to: 20)
-            DispatchQueue.main.async { soft = img }
-        }
+        // A 20 px shrink is cheap: do it now so the art is there on the first frame.
+        soft = Self.shrink(cg, to: 20)
     }
 
     /// Cover → a 20 px thumbnail; drawn back up full screen it reads as a deep blur.
@@ -537,5 +548,26 @@ struct LockArtBackdrop: View {
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
         guard let out = ctx.makeImage() else { return nil }
         return NSImage(cgImage: out, size: NSSize(width: side, height: side))
+    }
+}
+
+/// Date + big time at the top of the full-screen art, where macOS draws its
+/// own lock-screen clock.
+struct LockClock: View {
+    @State private var date = Date()
+    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(date.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundColor(.white.opacity(0.85))
+            Text(date.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()))
+                .font(.system(size: 108, weight: .bold, design: .rounded))
+                .foregroundColor(.white.opacity(0.92))
+                .monospacedDigit()
+        }
+        .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
+        .onReceive(tick) { date = $0 }
     }
 }

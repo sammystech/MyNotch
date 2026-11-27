@@ -68,17 +68,21 @@ final class LockScreenMusic {
     func show(onLockScreen: Bool) {
         guard Prefs.shared.lockScreenMusic || !onLockScreen,
               let screen = NSScreen.notch else { return }
-        let size = NSSize(width: 460, height: 660)     // room for the lyric lines
-        // Under the system clock, centred: the card's top sits about a third
-        // of the way down, where iOS puts its Now Playing.
+        let full = Prefs.shared.lockScreenFullArt
+            && (onLockScreen || ProcessInfo.processInfo.environment["MYNOTCH_LOCKFULLART"] == "1")
+        LockScreenMode.shared.full = full
+        // Normal lock screen: a small card under the system clock that stays
+        // well clear of the password field at the bottom. Full-screen art:
+        // the big card between our clock (top) and the password area.
+        let size = full ? NSSize(width: 400, height: 540) : NSSize(width: 420, height: 330)
+        let topFraction: CGFloat = full ? 0.30 : 0.27
         let origin = NSPoint(x: screen.frame.midX - size.width / 2,
-                             y: screen.frame.maxY - screen.frame.height * 0.33 - size.height)
+                             y: screen.frame.maxY - screen.frame.height * topFraction - size.height)
         let w = window ?? makeWindow()
         w.setFrame(NSRect(origin: origin, size: size), display: false)
         // Full-screen art goes in first so the card stacks on top of it.
         // (The floating preview only gets it on request: it would cover the desktop.)
-        if Prefs.shared.lockScreenFullArt,
-           onLockScreen || ProcessInfo.processInfo.environment["MYNOTCH_LOCKFULLART"] == "1" {
+        if full {
             let art = LockArtWindow.shared.present(on: screen)
             if onLockScreen { _ = SkyLight.lift(art) }
         }
@@ -118,11 +122,19 @@ private final class FirstMouseHostingView<V: View>: NSHostingView<V> {
 
 // MARK: - The card
 
+/// Which lock-screen layout is showing: the small card on the normal lock
+/// screen, or the big one over full-screen album art.
+final class LockScreenMode: ObservableObject {
+    static let shared = LockScreenMode()
+    @Published var full = false
+}
+
 struct LockScreenCard: View {
     @ObservedObject var controller: MusicController
     @ObservedObject private var lyrics = LyricsController.shared
-    @State private var big = ProcessInfo.processInfo.environment["MYNOTCH_LOCKBIG"] != "0"   // big cover by default, like iOS; MYNOTCH_LOCKBIG=0 starts compact
+    @ObservedObject private var mode = LockScreenMode.shared
     @Namespace private var ns
+    private var big: Bool { mode.full }
 
     var body: some View {
         VStack {
@@ -140,18 +152,18 @@ struct LockScreenCard: View {
         VStack(spacing: big ? 16 : 12) {
             if big {
                 art
-                    .frame(width: 260, height: 260)
+                    .frame(width: 220, height: 220)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .shadow(color: .black.opacity(0.45), radius: 22, y: 12)
                     .scaleEffect(np.isPlaying ? 1 : 0.9)
-                    .onTapGesture { toggle() }
+                    .onTapGesture { controller.playPause() }
                 titles(np, centered: true)
             } else {
                 HStack(spacing: 12) {
                     art
                         .frame(width: 54, height: 54)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .onTapGesture { toggle() }
+                        .onTapGesture { controller.playPause() }
                     titles(np, centered: false)
                     Spacer(minLength: 0)
                 }
@@ -226,9 +238,6 @@ struct LockScreenCard: View {
         .buttonStyle(PressStyle(scale: 0.82))
     }
 
-    private func toggle() {
-        withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) { big.toggle() }
-    }
 }
 
 /// Slim iOS lock-screen scrubber with elapsed / remaining times.
@@ -258,5 +267,49 @@ private struct LockProgress: View {
     }
     private func mmss(_ t: Double) -> String {
         let s = max(0, Int(t)); return String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+/// MYNOTCH_LOCKRENDER=<dir>: draws both lock-screen layouts at screen size
+/// over a wallpaper (standing in for the real lock screen) and quits.
+enum LockScreenRender {
+    @MainActor
+    static func run(into dir: String) {
+        MusicController.shared.debugFake()
+        let screen = NSScreen.notch ?? NSScreen.main!
+        let size = screen.frame.size
+        let wall = NSWorkspace.shared.desktopImageURL(for: screen).flatMap { NSImage(contentsOf: $0) }
+        for full in [false, true] {
+            LockScreenMode.shared.full = full
+            let card = full ? CGSize(width: 400, height: 540) : CGSize(width: 420, height: 330)
+            let top = size.height * (full ? 0.30 : 0.27)
+            let view = ZStack(alignment: .topLeading) {
+                if let wall { Image(nsImage: wall).resizable().scaledToFill().frame(width: size.width, height: size.height).clipped() }
+                else { Color.gray }
+                // Where macOS draws its clock and its password field.
+                if !full {
+                    VStack(spacing: 0) {
+                        Text("Thursday, November 26").font(.system(size: 22, weight: .semibold)).opacity(0.85)
+                        Text("9:41").font(.system(size: 108, weight: .bold, design: .rounded))
+                    }.foregroundColor(.white).frame(width: size.width).padding(.top, 54)
+                }
+                Capsule().fill(.white.opacity(0.25)).frame(width: 220, height: 34)
+                    .overlay(Text("Enter Password").font(.system(size: 13)).foregroundColor(.white.opacity(0.7)))
+                    .position(x: size.width / 2, y: size.height - 120)
+                if full { LockArtBackdrop(controller: .shared).frame(width: size.width, height: size.height) }
+                LockScreenCard(controller: .shared)
+                    .frame(width: card.width, height: card.height)
+                    .offset(x: (size.width - card.width) / 2, y: top)
+            }
+            .frame(width: size.width, height: size.height)
+            let r = ImageRenderer(content: view)
+            r.scale = 1
+            if let cg = r.cgImage {
+                let rep = NSBitmapImageRep(cgImage: cg)
+                try? rep.representation(using: .png, properties: [:])?
+                    .write(to: URL(fileURLWithPath: dir).appendingPathComponent(full ? "lock-full.png" : "lock-normal.png"))
+            }
+        }
+        exit(0)
     }
 }
