@@ -39,7 +39,9 @@ BUILD_DIR=".release-build"
 APP_NAME="MyNotch"
 
 SIGN_IDENTITY=$(security find-identity -v -p codesigning \
-    | grep "Developer ID Application:.*($TEAM_ID)" | head -1 | sed -E 's/.*"(.+)"/\1/' || true)
+    | grep "Developer ID Application:.*($TEAM_ID)" | head -1 | awk '{print $2}' || true)
+# ^ the certificate's SHA-1, not its name: with two certificates of the same
+#   name in the keychain, signing by name fails as "ambiguous".
 [ -n "$SIGN_IDENTITY" ] || die "No 'Developer ID Application' certificate for team $TEAM_ID in the keychain.
   Xcode → Settings → Accounts → (team) → Manage Certificates → + → Developer ID Application"
 echo "  signing as: $SIGN_IDENTITY"
