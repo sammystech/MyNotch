@@ -25,7 +25,10 @@ final class NotificationMirror {
     private var observer: AXObserver?
     private var ncPid: pid_t = 0             // main thread
     private var queue: [Item] = []           // main thread
+    var waiting: Int { queue.count }
+    private var ticks = 0
     private var scanPending = false          // main thread
+    private var scanAgain = false            // main thread: a banner arrived during a scan
     // All Accessibility calls happen here, never on the main thread: a slow
     // or busy Notification Center can block an AX call, and on main that
     // stalled the whole app (and the media-key handling with it).
@@ -52,11 +55,15 @@ final class NotificationMirror {
             let built = Self.makeIndex()
             axQueue.async { Self.index = built; Self.indexBuilt = true }   // index lives on axQueue
         }
-        // Safety net + queue pump.
-        let t = Timer(timeInterval: 0.35, repeats: true) { [weak self] _ in
-            self?.requestScan(announce: true)
-            self?.pump()
+        // The observer reports new banners; every ~5 s this looks anyway, in
+        // case one was missed (or Accessibility was only just granted).
+        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.pump()
+            self.ticks += 1
+            if self.ticks % 10 == 0 { self.requestScan(announce: true) }
         }
+        t.tolerance = 0.15
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
@@ -100,8 +107,12 @@ final class NotificationMirror {
 
     /// Main thread: kick off one background scan (never more than one at once).
     private func requestScan(announce: Bool) {
-        guard !scanPending, AXIsProcessTrusted() else { return }
+        // Hidden island: leave the banners to macOS.
+        guard !Prefs.shared.notchHidden, AXIsProcessTrusted() else { return }
+        guard !scanPending else { scanAgain = true; return }
         scanPending = true
+        // No room in line: those banners stay with macOS too, so none is lost.
+        let room = max(0, ToastQueue.limit - queue.count)
         let pid = ncPid
         let hide = Prefs.shared.hideSystemBanners
         axQueue.async { [weak self] in
@@ -109,28 +120,30 @@ final class NotificationMirror {
             // Notification Center restarts occasionally — notice, and re-attach on main.
             let current = NSRunningApplication.runningApplications(withBundleIdentifier: Self.ncBundleID)
                 .first?.processIdentifier ?? 0
-            let items = (current != 0 && current == pid) ? self.scan(pid: pid, announce: announce, hide: hide) : []
+            let items = (current != 0 && current == pid) ? self.scan(pid: pid, announce: announce, room: room, hide: hide) : []
             DispatchQueue.main.async {
                 self.scanPending = false
                 if current != 0 && current != self.ncPid { self.detach(); self.attach() }
                 self.queue.append(contentsOf: items)
+                if !items.isEmpty { Toasts.shared.waitingChanged() }
                 self.pump()
+                if self.scanAgain { self.scanAgain = false; self.requestScan(announce: true) }
             }
         }
     }
 
     /// axQueue: read new banners (and close them if asked).
-    private func scan(pid: pid_t, announce: Bool, hide: Bool) -> [Item] {
+    private func scan(pid: pid_t, announce: Bool, room: Int, hide: Bool) -> [Item] {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.25)      // a stuck NC can't hold us up
         var found: [Item] = []
-        for window in Self.children(app) where Self.string(window, kAXTitleAttribute) == "Notification Center" {
+        for window in Self.children(app) {     // not by title: "Notification Center" is translated
             for banner in Self.banners(in: window, depth: 0) {
                 let id = Self.string(banner, kAXIdentifierAttribute) ?? Self.string(banner, kAXDescriptionAttribute) ?? ""
                 guard !id.isEmpty, !seen.contains(id) else { continue }
                 seen.insert(id)
                 if seen.count > 500 { seen.removeAll(); seen.insert(id) }
-                guard announce, var item = Self.read(banner) else { continue }
+                guard announce, found.count < room, var item = Self.read(banner) else { continue }
                 item.appPath = Self.appPath(named: item.app)   // LaunchServices work stays off main
                 found.append(item)
                 if hide { Self.close(banner) }
@@ -140,8 +153,8 @@ final class NotificationMirror {
     }
 
     /// Show queued notifications one at a time.
-    private func pump() {
-        guard !queue.isEmpty, NotchState.shared.toast == nil, NotchState.shared.hud == nil else { return }
+    func pump() {
+        guard !queue.isEmpty, Toasts.shared.idle, NotchState.shared.hud == nil, !Prefs.shared.notchHidden else { return }
         let item = queue.removeFirst()
         let iconRef = item.appPath.map { "app:" + $0 } ?? "device:bell.badge.fill"
         Toasts.shared.show(title: item.title.isEmpty ? item.app : item.title,

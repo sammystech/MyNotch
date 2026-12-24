@@ -18,10 +18,11 @@ final class NowPlayingStream {
         var duration: Double = 0, elapsed: Double = 0
         var timestamp = Date()
         var playing = false
+        var rate: Double = 1         // playback speed (podcasts at 1.5×…)
         var bundleID = ""            // the app that owns playback (parent if any)
         var appName = ""
         var artworkChanged = false
-        var artworkData: Data?       // nil + artworkChanged = cover gone
+        var artworkData: Data?       // nil + artworkChanged = no cover
     }
 
     var onState: ((State) -> Void)?          // main thread
@@ -147,6 +148,8 @@ final class NowPlayingStream {
             s.timestamp = Date(timeIntervalSince1970: ts)
         }
         s.playing = o["playing"] as? Bool ?? false
+        // Some players leave the rate at 0 while playing: treat that as normal speed.
+        if let r = (o["rate"] as? NSNumber)?.doubleValue, r > 0 { s.rate = r }
         let parent = o["parent"] as? String ?? ""
         let bundle = o["bundle"] as? String ?? ""
         s.bundleID = parent.isEmpty ? bundle : parent

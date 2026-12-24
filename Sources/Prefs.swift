@@ -7,9 +7,21 @@ final class Prefs: ObservableObject {
 
     @Published var haptics: Bool { didSet { set(haptics, "prefHaptics") } }
     @Published var shelfAutoOpen: Bool { didSet { set(shelfAutoOpen, "prefShelfAutoOpen") } }
-    @Published var musicIsland: Bool { didSet { set(musicIsland, "prefMusicIsland") } }
+    @Published var musicIsland: Bool { didSet { set(musicIsland, "prefMusicIsland"); MusicController.shared.syncIsland() } }
     @Published var scratchSound: Bool { didSet { set(scratchSound, "prefScratchSound") } }
-    @Published var launchAtLogin: Bool { didSet { LoginItem.set(launchAtLogin) } }
+    @Published var launchAtLogin: Bool {
+        didSet {
+            guard !readingLogin else { return }
+            set(launchAtLogin, "launchAtLogin"); LoginItem.set(launchAtLogin)
+        }
+    }
+    private var readingLogin = false
+    /// Show what macOS has now (the user can also change it in System Settings).
+    func readLogin(_ actual: Bool) {
+        guard launchAtLogin != actual else { return }
+        readingLogin = true; launchAtLogin = actual; readingLogin = false
+        set(actual, "launchAtLogin")
+    }
     @Published var systemHUD: Bool { didSet { set(systemHUD, "prefSystemHUD"); SystemHUD.shared.sync() } }
     @Published var autoUpdate: Bool { didSet { set(autoUpdate, "prefAutoUpdate") } }
     @Published var claudePopups: Bool { didSet { set(claudePopups, "prefClaudePopups") } }
@@ -32,7 +44,6 @@ final class Prefs: ObservableObject {
     @Published var weatherAltLayout: Bool { didSet { set(weatherAltLayout, "prefWeatherAlt") } }
     @Published var focusInNotch: Bool { didSet { set(focusInNotch, "prefFocusInNotch"); FocusMonitor.shared.sync() } }
     @Published var roundedCorners: Bool { didSet { set(roundedCorners, "prefRoundedCorners"); ScreenCorners.shared.sync() } }
-    /// Island look: "dark" (default), "light" or "glass". Theme.shared mirrors it.
     /// Files AirDropped to this Mac get the Portal landing animation.
     @Published var airDropLanding: Bool { didSet { set(airDropLanding, "prefAirDropLanding"); AirDropWatcher.shared.sync() } }
     /// Landing style for AirDrops (rainbow / plane / volcano / glide).
@@ -41,6 +52,7 @@ final class Prefs: ObservableObject {
     @Published var notchHidden: Bool {
         didSet { set(notchHidden, "prefNotchHidden"); NotificationCenter.default.post(name: .notchHiddenChanged, object: nil) }
     }
+    /// Island look: "dark" (default), "light" or "glass". Theme.shared mirrors it.
     @Published var look: String {
         didSet { UserDefaults.standard.set(look, forKey: "prefLook"); Theme.shared.look = Look(rawValue: look) ?? .dark }
     }
@@ -50,6 +62,13 @@ final class Prefs: ObservableObject {
     @Published var listeningModeAlerts: Bool { didSet { set(listeningModeAlerts, "prefListeningModeAlerts"); ListeningMode.shared.sync() } }
     /// Show Island On: "builtin" (default), "main" or "mouse" — see IslandScreen.
     @Published var islandScreen: String { didSet { UserDefaults.standard.set(islandScreen, forKey: "prefIslandScreen") } }
+    // Tabs: each can be switched off; the gear stays.
+    @Published var mirrorTab: Bool { didSet { set(mirrorTab, "prefMirrorTab") } }
+    @Published var musicTab: Bool { didSet { set(musicTab, "prefMusicTab") } }
+    @Published var shelfTab: Bool { didSet { set(shelfTab, "prefShelfTab") } }
+    @Published var calendarTab: Bool { didSet { set(calendarTab, "prefCalendarTab") } }
+    /// ⌃⌥⌘N hides or shows the notch from any app.
+    @Published var hideShortcut: Bool { didSet { set(hideShortcut, "prefHideShortcut"); NotificationCenter.default.post(name: .hideShortcutChanged, object: nil) } }
     /// First-run setup window finished (or skipped). See Onboarding.
     @Published var onboarded: Bool { didSet { set(onboarded, "prefOnboarded") } }
 
@@ -65,16 +84,9 @@ final class Prefs: ObservableObject {
         shelfAutoOpen = flag("prefShelfAutoOpen")
         musicIsland   = flag("prefMusicIsland")
         scratchSound  = flag("prefScratchSound")
-        // SMAppService.status is a synchronous XPC call — slow right after a
-        // reboot, exactly when a login item launches — so start from the last
-        // known value and refresh it off the main thread.
-        launchAtLogin = d.object(forKey: "launchAtLogin") == nil ? true : d.bool(forKey: "launchAtLogin")
-        DispatchQueue.global(qos: .utility).async {
-            let actual = LoginItem.isEnabled
-            DispatchQueue.main.async {
-                if Prefs.shared.launchAtLogin != actual { Prefs.shared.launchAtLogin = actual }
-            }
-        }
+        // The last known value; AppDelegate.syncLoginItem reads the real one off
+        // the main thread (SMAppService is a slow, synchronous XPC call).
+        launchAtLogin = flag("launchAtLogin")
         systemHUD     = flag("prefSystemHUD")
         claudePopups  = flag("prefClaudePopups")
         codexPopups   = flag("prefCodexPopups")
@@ -83,7 +95,10 @@ final class Prefs: ObservableObject {
         hideSystemBanners    = flag("prefHideBanners")
         lockScreenMusic      = flag("prefLockScreenMusic")
         vinyl                = d.bool(forKey: "prefVinyl")
-        portal               = flag("prefPortal")      // new look by default
+        // Portal opens a listener and announces this Mac on the network, so new
+        // users switch it on themselves; anyone who already had it keeps it.
+        if d.object(forKey: "prefPortal") == nil { d.set(existingUser, forKey: "prefPortal") }
+        portal               = d.bool(forKey: "prefPortal")
         // Auto-update is ON for every new install, and forced on ONCE for
         // everyone moving to this version (even if they'd turned it off) —
         // after that, their choice sticks.
@@ -104,6 +119,11 @@ final class Prefs: ObservableObject {
         notchHidden = d.bool(forKey: "prefNotchHidden")
         realVisualizer      = flag("prefRealVisualizer")
         listeningModeAlerts = flag("prefListeningModeAlerts")
+        mirrorTab    = flag("prefMirrorTab")
+        musicTab     = flag("prefMusicTab")
+        shelfTab     = flag("prefShelfTab")
+        calendarTab  = flag("prefCalendarTab")
+        hideShortcut = flag("prefHideShortcut")
         islandScreen        = d.string(forKey: "prefIslandScreen") ?? "builtin"
         if d.object(forKey: "prefOnboarded") == nil { d.set(existingUser, forKey: "prefOnboarded") }
         onboarded           = d.bool(forKey: "prefOnboarded")
@@ -132,4 +152,5 @@ enum LoginItem {
 
 extension Notification.Name {
     static let notchHiddenChanged = Notification.Name("MyNotch.notchHiddenChanged")
+    static let hideShortcutChanged = Notification.Name("MyNotch.hideShortcutChanged")
 }

@@ -45,11 +45,11 @@ final class PortalOverlay: ObservableObject {
     private var host: NSHostingView<PortalOverlayView>?
     private var hideGlowWork: DispatchWorkItem?
 
-    // Timeline (seconds)
-    static let flyEnd = 0.82
-    static let settleEnd = 1.30
-    static let holdEnd = 1.75
-    static let total = 2.30
+    // Timeline (seconds). Reduce Motion: fade in under the notch, short hold, fade out.
+    static var flyEnd: Double { NotchMotion.reduced ? 0.2 : 0.82 }
+    static var settleEnd: Double { NotchMotion.reduced ? 0.2 : 1.30 }
+    static var holdEnd: Double { NotchMotion.reduced ? 0.9 : 1.75 }
+    static var total: Double { NotchMotion.reduced ? 1.15 : 2.30 }
 
     // MARK: Panel
 
@@ -172,6 +172,7 @@ final class PortalOverlay: ObservableObject {
         pt.x = min(max(pt.x, 200), size.width - 200)
         pt.y = min(max(pt.y, 220), size.height - 200)
         let notch = CGPoint(x: size.width / 2, y: NotchState.shared.notchSize.height / 2)
+        if NotchMotion.reduced { pt = CGPoint(x: notch.x + fan * 46, y: notch.y * 2 + 140) }
 
         glow = 0
         var fl = Flight(arrival: a, start: Date(), land: pt, notch: notch, screenSize: size)
@@ -242,7 +243,7 @@ struct PortalOverlayView: View {
         ZStack(alignment: .topLeading) {
             Color.clear
             EdgeGlow(p: model.glow)
-            if model.carrying { CarryCard(image: model.carryImage, kind: model.carryKind, p: model.carryP) }
+            if model.carrying && !NotchMotion.reduced { CarryCard(image: model.carryImage, kind: model.carryKind, p: model.carryP) }
             ForEach(model.flights) { f in
                 TimelineView(.animation) { tl in
                     let raw = tl.date.timeIntervalSince(f.start)
@@ -333,10 +334,12 @@ private struct FlightFrame: View {
     var body: some View {
         let pose = cardPose()
         ZStack(alignment: .topLeading) {
-            Canvas { ctx, size in
-                drawEffects(&ctx, size: size)
+            if !NotchMotion.reduced {
+                Canvas { ctx, size in
+                    drawEffects(&ctx, size: size)
+                }
             }
-            if style == .plane && t < PortalOverlay.flyEnd + 0.12 {
+            if style == .plane && !NotchMotion.reduced && t < PortalOverlay.flyEnd + 0.12 {
                 planeView
             }
             ItemCard(arrival: f.arrival, thumb: thumb)
@@ -387,6 +390,10 @@ private struct FlightFrame: View {
     private func cardPose() -> Pose {
         let flyEnd = PortalOverlay.flyEnd, settleEnd = PortalOverlay.settleEnd
         let holdEnd = PortalOverlay.holdEnd, total = PortalOverlay.total
+        if NotchMotion.reduced {
+            let fade = min(clamp01(t / flyEnd), 1 - clamp01((t - holdEnd) / (total - holdEnd)))
+            return Pose(center: f.land, scale: 1, rotation: 0, opacity: Double(fade))
+        }
         if t < flyEnd {
             let raw = clamp01(t / flyEnd)
             let u = style == .volcano ? raw : easeInOut(raw) * 0.35 + easeOutCubic(raw) * 0.65

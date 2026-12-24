@@ -98,7 +98,23 @@ final class PortalSender: ObservableObject {
     }
 
     func send(_ urls: [URL], to peer: PortalPeer) {
-        send(urls.map { .file($0) }, to: peer)
+        // One unreadable item would end the connection and fail the whole send.
+        let ok = urls.filter(Self.sendable)
+        guard !ok.isEmpty else {
+            guard !urls.isEmpty else { return }
+            Toasts.shared.show(title: "Couldn't send to \(peer.name)", subtitle: urls.contains { FileManager.default.fileExists(atPath: $0.path) }
+                                   ? "Folders need zipping first" : "The file isn't there anymore",
+                               icon: "exclamationmark.triangle", sound: "Basso", badge: nil)
+            return
+        }
+        send(ok.map { .file($0) }, to: peer, skipped: urls.count - ok.count)
+    }
+
+    /// A plain file that's still there (not a folder, app or package).
+    static func sendable(_ url: URL) -> Bool {
+        var dir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &dir) && !dir.boolValue
+            && FileManager.default.isReadableFile(atPath: url.path)
     }
 
     func send(_ urls: [URL], toPeerID id: String) {
@@ -108,8 +124,8 @@ final class PortalSender: ObservableObject {
 
     enum Source { case file(URL), text(String) }
 
-    /// Main thread. `completion(sent, total)` on main once the phone confirmed (or it failed).
-    func send(_ sources: [Source], to peer: PortalPeer, quiet: Bool = false,
+    /// Main thread. `skipped`: files left out, mentioned at the end. `completion(sent, total)` on main once the phone confirmed (or it failed).
+    func send(_ sources: [Source], to peer: PortalPeer, quiet: Bool = false, skipped: Int = 0,
               completion: ((Int, Int) -> Void)? = nil) {
         guard !sources.isEmpty else { return }
         busy.insert(peer.id)
@@ -130,7 +146,8 @@ final class PortalSender: ObservableObject {
                     if !quiet {
                         if sent == n {
                             Toasts.shared.show(title: "Sent to \(peer.name)",
-                                               subtitle: n == 1 ? Self.label(sources[0]) : "\(n) items",
+                                               subtitle: (n == 1 ? Self.label(sources[0]) : "\(n) items")
+                                                   + (skipped > 0 ? ", \(skipped) skipped" : ""),
                                                icon: "iphone", sound: "Pop", badge: "check")
                         } else {
                             Toasts.shared.show(title: "Couldn't send to \(peer.name)",
@@ -199,6 +216,7 @@ final class PortalOutgoing {
     // Body pump state (all on `queue`)
     private var pumpIndex = 0
     private var handle: FileHandle?
+    private var left = 0                  // bytes of the current file still to send
     private var inFlight = 0
     private static let window = 4 << 20, chunk = 1 << 20
 
@@ -325,7 +343,9 @@ final class PortalOutgoing {
             }
             return
         }
-        DispatchQueue.main.async { [weak self] in
+        // Not DispatchQueue.main: the main queue stands still while one of its own
+        // blocks runs an alert, and the whole notch would freeze with it.
+        RunLoop.main.perform { [weak self] in
             guard let self else { return }
             let code = PortalSender.askCode(for: self.peer.name, wrong: wrong)
             self.queue.async {
@@ -334,6 +354,7 @@ final class PortalOutgoing {
                 self.send(["t": "pair", "code": code])
             }
         }
+        CFRunLoopWakeUp(CFRunLoopGetMain())
     }
 
     private func beginTransfer() {
@@ -364,11 +385,16 @@ final class PortalOutgoing {
                     continue
                 case .file(let url):
                     guard let fh = try? FileHandle(forReadingFrom: url) else { conn?.cancel(); return }
-                    handle = fh
+                    handle = fh; left = Int(it.size)
                 }
             }
             guard let fh = handle else { return }
-            let data = (try? fh.read(upToCount: Self.chunk)) ?? Data()
+            // Exactly the size announced, even if the file grew since: extra
+            // bytes would be read as the next message. If it shrank, give up —
+            // the other side drops the half file.
+            let data = left > 0 ? (try? fh.read(upToCount: min(left, Self.chunk))) ?? Data() : Data()
+            if data.isEmpty, left > 0 { conn?.cancel(); return }
+            left -= data.count
             if data.isEmpty {
                 try? fh.close(); handle = nil
                 pumpIndex += 1

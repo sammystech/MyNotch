@@ -10,7 +10,7 @@
 //           {"title","artist","album","duration","elapsed","timestamp",
 //            "rate","playing","bundle","parent", optional "artwork" (base64)}
 //           or {"empty":true} when nothing is playing.
-//           "artwork" appears only when the cover changed ("" = cover gone).
+//           "artwork" appears when the track or its cover changed ("" = no cover).
 //   stdin:  one command per line: play | pause | toggle | next | prev |
 //           seek <seconds>. EOF (MyNotch quit or died) → exit.
 // The function never returns to perl; it ends the process with exit().
@@ -20,6 +20,7 @@
 
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -43,6 +44,7 @@ static ClientStringFn MRClientParent;
 static dispatch_queue_t gQueue;          // serial: all state lives on it
 static NSString *gLastLine;              // last JSON printed (without artwork)
 static uint64_t gLastArtHash;            // 0 = no cover sent yet / none
+static NSString *gLastTrack;             // which track that cover was sent for
 static BOOL gRefreshPending;
 
 // MediaRemote's key constants are CFStrings whose value is their own name;
@@ -70,7 +72,9 @@ static void emit(NSDictionary *obj) {
     fflush(stdout);
 }
 
-static id num(id v) { return [v isKindOfClass:[NSNumber class]] ? v : @0; }
+// Live streams can report an infinite duration, and NSJSONSerialization throws
+// on infinity/NaN (that killed the helper), so those become 0.
+static id num(id v) { return [v isKindOfClass:[NSNumber class]] && isfinite([v doubleValue]) ? v : @0; }
 static id str(id v) { return [v isKindOfClass:[NSString class]] ? v : @""; }
 
 static void publish(NSDictionary *info, BOOL playing, NSString *bundle, NSString *parent) {
@@ -78,6 +82,7 @@ static void publish(NSDictionary *info, BOOL playing, NSString *bundle, NSString
         if (![gLastLine isEqualToString:@"empty"]) {
             gLastLine = @"empty";
             gLastArtHash = 0;
+            gLastTrack = nil;
             emit(@{ @"empty": @YES });
         }
         return;
@@ -98,7 +103,11 @@ static void publish(NSDictionary *info, BOOL playing, NSString *bundle, NSString
 
     NSData *art = [info[kArtwork] isKindOfClass:[NSData class]] ? info[kArtwork] : nil;
     uint64_t h = art.length ? fnv1a(art) : 0;
-    BOOL artChanged = h != gLastArtHash;
+    // MyNotch drops the cover on every track change, so a new track always gets
+    // its cover, even when the bytes match (next song on the same album).
+    NSString *track = [@[ o[@"title"], o[@"artist"], o[@"album"], o[@"bundle"], o[@"parent"] ]
+        componentsJoinedByString:@"\x1f"];
+    BOOL artChanged = h != gLastArtHash || ![track isEqualToString:gLastTrack];
 
     NSData *keyJSON = [NSJSONSerialization dataWithJSONObject:o options:NSJSONWritingSortedKeys error:nil];
     NSString *key = [[NSString alloc] initWithData:keyJSON encoding:NSUTF8StringEncoding];
@@ -106,6 +115,7 @@ static void publish(NSDictionary *info, BOOL playing, NSString *bundle, NSString
     gLastLine = key;
     if (artChanged) {
         gLastArtHash = h;
+        gLastTrack = track;
         o[@"artwork"] = art.length ? [art base64EncodedStringWithOptions:0] : @"";
     }
     emit(o);
@@ -153,8 +163,15 @@ static void handleCommand(NSString *line) {
     else if ([verb isEqualToString:@"next"]) cmd = 4;
     else if ([verb isEqualToString:@"prev"]) cmd = 5;
     if (cmd >= 0 && MRSendCommand) MRSendCommand(cmd, NULL);
-    if ([verb isEqualToString:@"seek"] && parts.count > 1 && MRSetElapsed)
+    if ([verb isEqualToString:@"seek"] && parts.count > 1 && MRSetElapsed) {
         MRSetElapsed([parts[1] doubleValue]);
+        // MyNotch already moved its bar. If the player refused the seek (ads,
+        // live streams) nothing changes here, so resend the real position.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), gQueue, ^{
+            gLastLine = nil;
+            refresh();
+        });
+    }
     scheduleRefresh();
 }
 

@@ -60,6 +60,18 @@ final class HitContainerView: NSView {
                       width: wing, height: vis.height + 1)
     }
 
+    // VoiceOver: while closed, the island is one button that opens the panel.
+    override func isAccessibilityElement() -> Bool { !NotchState.shared.expanded }
+    override func accessibilityRole() -> NSAccessibility.Role? {
+        NotchState.shared.expanded ? .group : .button
+    }
+    override func accessibilityLabel() -> String? { "My Notch" }
+    override func accessibilityPerformPress() -> Bool {
+        guard !NotchState.shared.expanded else { return false }
+        clickAction?()
+        return true
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let t = tracking { removeTrackingArea(t) }
@@ -156,15 +168,30 @@ final class HitContainerView: NSView {
         return found
     }
 
+    /// Mail attachments, Photos and some browsers don't drag a file: they
+    /// promise one, and write it only once told where to put it.
+    private func promises(from sender: NSDraggingInfo) -> [NSFilePromiseReceiver] {
+        (sender.draggingPasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver]) ?? []
+    }
+    private let promiseQueue: OperationQueue = {
+        let q = OperationQueue(); q.qualityOfService = .userInitiated; return q
+    }()
+
+    /// Files we can take: real ones, or a promise of some.
+    private func hasFiles(_ sender: NSDraggingInfo) -> Bool {
+        guard Prefs.shared.shelfTab else { return false }
+        return !urls(from: sender).isEmpty || sender.draggingPasteboard.canReadObject(forClasses: [NSFilePromiseReceiver.self])
+    }
+
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard !urls(from: sender).isEmpty else { return [] }
+        guard hasFiles(sender) else { return [] }
         onDragEnter?()
         trackTarget(sender)
         return .copy
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard !urls(from: sender).isEmpty else { return [] }
+        guard hasFiles(sender) else { return [] }
         trackTarget(sender)
         return .copy
     }
@@ -173,14 +200,21 @@ final class HitContainerView: NSView {
     override func draggingEnded(_ sender: NSDraggingInfo) { onDragExit?() }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        !urls(from: sender).isEmpty
+        hasFiles(sender)
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         let found = urls(from: sender)
-        guard !found.isEmpty else { return false }
-        onDrop?(found, dropTarget(for: sender))
-        return true
+        let target = dropTarget(for: sender)
+        guard found.isEmpty else { onDrop?(found, target); return true }
+        let waiting = promises(from: sender)
+        for p in waiting {
+            p.receivePromisedFiles(atDestination: ShelfController.promiseDir, options: [:], operationQueue: promiseQueue) { [weak self] url, error in
+                guard error == nil else { return }
+                DispatchQueue.main.async { self?.onDrop?([url], target) }
+            }
+        }
+        return !waiting.isEmpty
     }
 }
 
@@ -226,7 +260,8 @@ final class NotchController {
         container.hoverChanged = { [weak self] inside in self?.setHover(inside) }
         container.clickAction = { [weak self] in self?.openPanel() }
 
-        container.registerForDraggedTypes([.fileURL])
+        container.registerForDraggedTypes([.fileURL]
+            + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) })
         container.onDragEnter = { [weak self] in self?.beginFileDrag() }
         container.onDragExit  = { [weak self] in self?.endFileDrag() }
         container.onDrop = { [weak self] urls, target in
@@ -280,15 +315,46 @@ final class NotchController {
         // space switches, or a cursor already parked on the notch at launch.
         // .common so it keeps running during menu/modal/event tracking —
         // the default mode silently paused it, and with it this safety net.
+        startPolling()
+
+        // Screen locked or asleep: tuck everything away, so the Mirror's camera
+        // can't stay on behind it, and stop watching a cursor nobody is moving.
+        let ws = NSWorkspace.shared.notificationCenter
+        ws.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.collapseNow(); self?.stopPolling()
+        }
+        ws.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.startPolling()
+        }
+        DistributedNotificationCenter.default().addObserver(
+            forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in self?.collapseNow() }
+    }
+
+    private func startPolling() {
+        guard pollTimer == nil, !Prefs.shared.notchHidden else { return }
         let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.pollCursor() }
+        t.tolerance = 0.03
         RunLoop.main.add(t, forMode: .common)
         pollTimer = t
+    }
+
+    private func stopPolling() { pollTimer?.invalidate(); pollTimer = nil }
+
+    /// Closed, with nothing held: whatever the cursor was doing no longer counts.
+    private func collapseNow() {
+        guard !state.debugPinned else { return }
+        if state.interacting { MusicController.shared.abortInteraction() }
+        if SystemHUD.shared.dragging { SystemHUD.shared.endDrag() }
+        state.interacting = false; state.dragActive = false
+        state.expanded = false; state.extended = false; state.peeking = false
+        lastInside = false
     }
 
     /// Hide Notch: the whole island goes away until switched back on.
     func applyHidden() {
         if Prefs.shared.notchHidden {
-            state.expanded = false; state.peeking = false
+            collapseNow()
+            stopPolling()
             panel.orderOut(nil)
         } else {
             show()
@@ -299,6 +365,7 @@ final class NotchController {
         guard !Prefs.shared.notchHidden else { return }
         positionAtTop()
         panel.orderFrontRegardless()
+        startPolling()
         DispatchQueue.main.async { [weak self] in self?.container.refresh() }
     }
 
@@ -318,10 +385,11 @@ final class NotchController {
     // pollCursor() already detects a real drag from pressedMouseButtons plus
     // the drag pasteboard, neither of which needs any permission.
 
-    private var lastDragPBChange = -1
+    // The drag that's already on the pasteboard at launch is an old one.
+    private var lastDragPBChange = NSPasteboard(name: .drag).changeCount
 
     private func armIfFileDrag() {
-        guard !state.fileDragArmed else { return }
+        guard !state.fileDragArmed, Prefs.shared.shelfTab else { return }
         let pbNow = NSPasteboard(name: .drag).changeCount
         guard pbNow != lastDragPBChange else { return }   // nothing new to inspect
         lastDragPBChange = pbNow
@@ -330,7 +398,8 @@ final class NotchController {
         // window being dragged past the top of the screen.
         let pb = NSPasteboard(name: .drag)
         let opts: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
-        guard pb.canReadObject(forClasses: [NSURL.self], options: opts) else {
+        guard pb.canReadObject(forClasses: [NSURL.self], options: opts)
+                || pb.canReadObject(forClasses: [NSFilePromiseReceiver.self]) else {
             Self.dlog("pasteboard has no file urls")
             return
         }
@@ -433,39 +502,38 @@ final class NotchController {
                 .data(using: .utf8)!)
     }
 
-    private func haptic(_ pattern: NSHapticFeedbackManager.FeedbackPattern) {
-        guard Prefs.shared.haptics else { return }
-        NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .default)
-    }
-
-    // Hover in → peek (slight grow + haptic tick). Click → open. Hover out →
-    // un-peek, and if open, close after a short grace period.
+    // Hover in → peek (slight grow, no haptic). Click → open. Hover out →
+    // un-peek, and if open, close.
     // Change-driven: repeated same-state calls (e.g. from the poll) are
     // ignored so they can't keep re-deferring the pending close.
     private func setHover(_ inside: Bool) {
+        guard panel.isVisible else { return }
+        // Don't close while the user is dragging something inside (e.g.
+        // scrubbing the music progress bar) even if the cursor strays out.
+        // Checked before `lastInside` is stored, so the poll closes the panel
+        // as soon as the drag ends out there.
+        if !inside, state.interacting || state.debugPinned || state.dragActive { return }
         guard inside != lastInside else { return }
         lastInside = inside
         logTransition(inside)
         if inside {
             // Files waiting on the shelf? Hovering opens it straight away so
             // grabbing them back out is one motion, no click needed.
-            if !state.expanded && state.shelfHasFiles && Prefs.shared.shelfAutoOpen {
+            // Not while a pop-up is out: it widens the hover area, and the
+            // cursor hasn't necessarily moved at all.
+            if !state.expanded && state.shelfHasFiles && Prefs.shared.shelfAutoOpen && Prefs.shared.shelfTab
+                && state.hud == nil && state.toast == nil {
                 withAnimation(Self.anim) {
                     state.peeking = false
                     state.selected = .shelf
                     state.expanded = true
                 }
-                haptic(.alignment)
                 return
             }
             if !state.expanded && !state.peeking {
-                haptic(.alignment)
                 withAnimation(NotchMotion.nudge) { state.peeking = true }
             }
         } else {
-            // Don't close while the user is dragging something inside (e.g.
-            // scrubbing the music progress bar) even if the cursor strays out.
-            if state.interacting || state.debugPinned || state.dragActive { return }
             // Close the instant the cursor leaves the black area — no grace
             // delay. (Edge flicker was fixed by the +1pt top-edge rects.)
             // Collapse is a touch tighter than the open so it tucks away
@@ -512,7 +580,8 @@ final class NotchController {
             state.peeking = false
             // Clicking the island while music plays goes straight to Music,
             // like tapping the iPhone Dynamic Island.
-            if state.musicActive { state.selected = .music }
+            if state.musicActive && Prefs.shared.musicTab { state.selected = .music }
+            if !state.selected.isOn { state.selected = .firstOn }
             state.expanded = true
         }
     }

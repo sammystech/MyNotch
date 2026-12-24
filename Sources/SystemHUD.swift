@@ -37,6 +37,7 @@ final class VolumeControl {
     private struct Snapshot {
         var device: AudioObjectID = 0
         var canControl = false
+        var canMute = false
         var volume: Double = 0
         var muted = false
         var name = "Headphones"
@@ -80,7 +81,12 @@ final class VolumeControl {
                 guard self.device != old, self.device != 0 else { return }
                 // The switch also nudges the volume properties — don't let that
                 // flash the volume pill over the "connected" pop-up.
-                self.lock.lock(); self.ourChangeUntil = Date().addingTimeInterval(1.5); self.lock.unlock()
+                self.lock.lock()
+                self.ourChangeUntil = Date().addingTimeInterval(1.5)
+                // What we last asked of the OLD output says nothing about this one.
+                self.intended = nil; self.intendedMute = nil
+                self.pendingVolume = nil; self.pendingMute = nil
+                self.lock.unlock()
                 DispatchQueue.main.async { self.onDeviceChange?() }
             }
         }
@@ -100,10 +106,11 @@ final class VolumeControl {
         let symbol: String = headphones ? Self.headphoneSymbol(for: name)
             : (t == kAudioDeviceTransportTypeHDMI || t == kAudioDeviceTransportTypeDisplayPort) ? "tv" : "speaker"
         let can = device != 0 && settable(Self.mainVolume)
+        let canMute = device != 0 && settable(kAudioDevicePropertyMute)
         write {
-            $0.device = device; $0.canControl = can; $0.name = name; $0.symbol = symbol; $0.headphones = headphones
+            $0.device = device; $0.canControl = can; $0.canMute = canMute; $0.name = name; $0.symbol = symbol; $0.headphones = headphones
             if gotV { $0.volume = Double(v) }
-            if gotM { $0.muted = m != 0 }
+            $0.muted = gotM && m != 0
         }
     }
 
@@ -115,12 +122,20 @@ final class VolumeControl {
     /// False for outputs macOS can't set a level on (many HDMI/DisplayPort
     /// monitors) — those keys are left to the system. Safe on any thread.
     var canControl: Bool { read { $0.canControl } }
+    /// Some outputs have a level but no mute; that key stays with macOS.
+    var canMute: Bool { read { $0.canMute } }
 
     /// The level we last asked for. macOS eases the speaker toward a new
     /// level over a few hundred ms, so reading it back mid-fade returns a
     /// stale in-between value. While our change is settling, trust this.
     private var intended: Double?        // guarded by lock
     private var intendedMute: Bool?      // guarded by lock
+
+    /// Call with `lock` held, before extending `ourChangeUntil`: extending it
+    /// would otherwise bring a long-expired wish back to life.
+    private func dropStaleWishes() {
+        if Date() >= ourChangeUntil { intended = nil; intendedMute = nil }
+    }
 
     var volume: Double {
         lock.lock(); defer { lock.unlock() }
@@ -137,10 +152,11 @@ final class VolumeControl {
     func set(volume: Double) {
         let v = min(1, max(0, volume))
         lock.lock()
+        dropStaleWishes()
         ourChangeUntil = Date().addingTimeInterval(1.2)
         intended = v
         snap.volume = v
-        let wasMuted = (intendedMute != nil && Date() < ourChangeUntil) ? intendedMute! : snap.muted
+        let wasMuted = intendedMute ?? snap.muted
         pendingVolume = v
         lock.unlock()
         // Like macOS: turning it up unmutes.
@@ -150,6 +166,7 @@ final class VolumeControl {
 
     func set(muted on: Bool) {
         lock.lock()
+        dropStaleWishes()
         ourChangeUntil = Date().addingTimeInterval(1.2)
         intendedMute = on
         snap.muted = on
@@ -341,6 +358,8 @@ final class MediaKeyTap {
     private var thread: Thread?
     private var runLoop: CFRunLoop?
     var isRunning: Bool { tap != nil }
+    /// False once macOS has killed the tap (Accessibility taken away, some wakes).
+    var isHealthy: Bool { tap.map { CFMachPortIsValid($0) && CGEvent.tapIsEnabled(tap: $0) } ?? false }
 
     // Tap-thread state (only touched inside handle()).
     /// Keys whose key-DOWN we swallowed. Only their key-UP may be swallowed;
@@ -442,6 +461,15 @@ final class MediaKeyTap {
         }
         guard let key, let handler else { return pass }
 
+        // ⌥ + key opens Sound or Displays settings, ⌃ + key is for external
+        // displays: those are macOS's own shortcuts. (⌥⇧ is our fine step.)
+        let f = event.flags
+        if down, !isRepeat, f.contains(.maskControl) || f.contains(.maskCommand)
+            || (f.contains(.maskAlternate) && !f.contains(.maskShift)) {
+            swallowedDowns.remove(key)
+            return pass
+        }
+
         if !down {
             repeatCount[key] = nil
             // Only swallow an up whose down we swallowed — otherwise macOS
@@ -498,13 +526,24 @@ final class SystemHUD {
     private init() {
         tap.handler = { [weak self] key, down, rep, fine in self?.handle(key, down: down, repeat: rep, fine: fine) ?? false }
         volume.onDeviceChange = { [weak self] in
-            guard let self, self.volume.isHeadphones else { return }
+            guard let self, Prefs.shared.deviceAlerts, self.volume.isHeadphones else { return }
             Toasts.shared.showDeviceCard(name: self.volume.deviceName, symbol: self.volume.deviceSymbol)
         }
         volume.onExternalChange = { [weak self] in
             guard let self, Prefs.shared.systemHUD else { return }
             Self.log("external volume change")
             self.show(.volume)
+        }
+        // Granting or removing Accessibility, and some wakes, leave a dead tap.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.sync() }
+        DistributedNotificationCenter.default().addObserver(
+            forName: .init("com.apple.accessibility.api"), object: nil, queue: .main) { [weak self] _ in
+            // The new state isn't readable until a moment after the notice.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                self?.sync()
+                NotificationCenter.default.post(name: .systemHUDChanged, object: nil)
+            }
         }
     }
 
@@ -515,6 +554,8 @@ final class SystemHUD {
             tap.stop(); trustPoll?.invalidate(); trustPoll = nil
             return
         }
+        guard Prefs.shared.onboarded else { return }   // setup asks for Accessibility first
+        if tap.isRunning, !tap.isHealthy { tap.stop() }
         if tap.start() { trustPoll?.invalidate(); trustPoll = nil; return }
         let askedKey = "askedAccessibility"
         if !UserDefaults.standard.bool(forKey: askedKey) {
@@ -555,6 +596,7 @@ final class SystemHUD {
                 adjustedVolume = false
                 return true
             }
+            if key == .mute, !volume.canMute { return false }
             if key == .mute && isRepeat { return true }
             if key != .mute { adjustedVolume = true }   // tap-thread only
             DispatchQueue.main.async { self.applyVolume(key, fine: fine) }
@@ -744,6 +786,9 @@ struct HUDIslandContent: View {
                     )
                 }
                 .frame(width: 48)
+                .accessibilityElement()
+                .accessibilityLabel(hud.kind == .volume ? "Volume" : "Brightness")
+                .accessibilityValue("\(Int(shown * 100 + 0.5)) percent")
                 // One line, always — "100" used to wrap onto two lines.
                 Text("\(Int(shown * 100 + 0.5))")
                     .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())

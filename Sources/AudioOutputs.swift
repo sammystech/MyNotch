@@ -78,7 +78,8 @@ final class AudioOutputs: ObservableObject {
         AudioObjectGetPropertyData(sys, &da, 0, nil, &dsize, &defID)
 
         return ids.compactMap { id in
-            guard hasOutput(id), (uint(id, kAudioDevicePropertyIsHidden) ?? 0) == 0 else { return nil }
+            guard hasOutput(id), (uint(id, kAudioDevicePropertyIsHidden) ?? 0) == 0,
+                  !isPrivateAggregate(id) else { return nil }
             let name = string(id, kAudioObjectPropertyName) ?? "Output"
             let t = uint(id, kAudioDevicePropertyTransportType) ?? 0
             return AudioOutput(id: id, name: name, symbol: symbol(transport: t, name: name), isDefault: id == defID)
@@ -112,6 +113,18 @@ final class AudioOutputs: ObservableObject {
                                            mElement: kAudioObjectPropertyElementMain)
         var size: UInt32 = 0
         return AudioObjectGetPropertyDataSize(id, &a, 0, nil, &size) == noErr && size > 0
+    }
+
+    /// Our own helper devices (the visualizer's tap, AVAudioEngine's): private
+    /// aggregates are hidden from other apps but not from the one that made them.
+    private static func isPrivateAggregate(_ id: AudioObjectID) -> Bool {
+        guard uint(id, kAudioDevicePropertyTransportType) == kAudioDeviceTransportTypeAggregate else { return false }
+        var a = addr(kAudioAggregateDevicePropertyComposition)
+        var d: Unmanaged<CFDictionary>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFDictionary>?>.size)
+        guard AudioObjectGetPropertyData(id, &a, 0, nil, &size, &d) == noErr,
+              let c = d?.takeRetainedValue() as? [String: Any] else { return false }
+        return (c[kAudioAggregateDeviceIsPrivateKey] as? NSNumber)?.boolValue == true
     }
 
     private static func uint(_ id: AudioObjectID, _ sel: AudioObjectPropertySelector) -> UInt32? {
@@ -155,10 +168,12 @@ struct AudioOutputPicker: View {
             }
             .buttonStyle(PressStyle(scale: 0.88))
             .help("Audio Output")
+            .accessibilityLabel("Audio Output")
 
             if open {
                 list
-                    .transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity))
+                    .transition(NotchMotion.reduced ? .opacity
+                                : .scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity))
             }
         }
         .onAppear { outputs.start() }
@@ -192,6 +207,7 @@ struct AudioOutputPicker: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(PressStyle(scale: 0.97))
+                    .accessibilityAddTraits(d.isDefault ? .isSelected : [])
                 }
                 if outputs.devices.isEmpty {
                     Text("No outputs").font(.system(size: 11)).foregroundColor(.ink.opacity(0.5))

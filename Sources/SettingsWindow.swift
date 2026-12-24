@@ -76,7 +76,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var rowTitles: [String] {
         switch self {
         case .general:
-            return ["Open at Login", "Show Island On", "Hide Notch", "Rounded Screen Corners", "Look"]
+            return ["Open at Login", "Show Island On", "Mirror Tab", "Music Tab", "Tray Tab", "Calendar Tab",
+                    "Hide Notch", "Hide Notch Shortcut", "Rounded Screen Corners", "Look"]
         case .media:
             return ["Music in the Notch", "Lyrics", "Real Audio Visualizer", "Vinyl Record", "Scratch Sound"]
         case .lockScreen:
@@ -84,13 +85,13 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .sensory:
             return ["Volume & Brightness in Notch", "Accessibility", "Haptic Feedback"]
         case .battery:
-            return ["Device & Wi-Fi Alerts", "Listening Mode Alerts"]
+            return ["Device & Wi-Fi Alerts", "Listening Mode Alerts", "Bluetooth"]
         case .focus:
             return ["Focus in Notch", "Full Disk Access"]
         case .weather:
             return ["Weather", "Big Weather Page", "Location"]
         case .notifications:
-            return ["Notifications in Notch", "Hide Corner Banners", "Claude Code Pop-ups", "Codex Pop-ups", "Pop-up Setup"]
+            return ["Notifications in Notch", "Hide Corner Banners", "Accessibility", "Claude Code Pop-ups", "Codex Pop-ups", "Pop-up Setup"]
         case .portal:
             return ["iPhone Portal", "Pairing Code", "Paired Devices", "Animate AirDrops", "AirDrop Landing Style"]
         case .shelf:
@@ -412,6 +413,7 @@ struct SettingsSidebar: View {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(p.footnote)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
             }
         }
         .padding(.horizontal, 11)
@@ -479,9 +481,7 @@ struct SettingsSwitchStyle: ToggleStyle {
                 .animation(.spring(response: 0.25, dampingFraction: 0.8), value: configuration.isOn)
                 .contentShape(Capsule())
                 .onTapGesture { configuration.isOn.toggle() }
-                .accessibilityElement()
-                .accessibilityAddTraits(.isButton)
-                .accessibilityLabel(Text("\(configuration.isOn ? "On" : "Off")"))
+                .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
         }
     }
 }
@@ -772,9 +772,17 @@ private struct GeneralSettings: View {
                 SettingsMenu(options: IslandScreen.choices, selection: $prefs.islandScreen)
             }
         }
-        SettingsGroup(titles: ["Hide Notch", "Rounded Screen Corners"], header: "Visibility",
-                      footer: "Press \u{2303}\u{2325}\u{2318}N in any app to hide or show the island.") {
+        SettingsGroup(titles: ["Mirror Tab", "Music Tab", "Tray Tab", "Calendar Tab"], header: "Tabs",
+                      footer: "The buttons beside the notch when it's open.") {
+            ToggleRow("Mirror Tab", isOn: $prefs.mirrorTab)
+            ToggleRow("Music Tab", isOn: $prefs.musicTab)
+            ToggleRow("Tray Tab", isOn: $prefs.shelfTab)
+            ToggleRow("Calendar Tab", isOn: $prefs.calendarTab)
+        }
+        SettingsGroup(titles: ["Hide Notch", "Hide Notch Shortcut", "Rounded Screen Corners"], header: "Visibility",
+                      footer: "The shortcut, \u{2303}\u{2325}\u{2318}N, hides or shows the island from any app.") {
             ToggleRow("Hide Notch", isOn: $prefs.notchHidden)
+            ToggleRow("Hide Notch Shortcut", isOn: $prefs.hideShortcut)
             ToggleRow("Rounded Screen Corners", isOn: $prefs.roundedCorners)
         }
         SettingsGroup(titles: ["Look"], header: "Appearance",
@@ -791,7 +799,7 @@ private struct MediaSettings: View {
 
     var body: some View {
         SettingsGroup(titles: ["Music in the Notch", "Lyrics", "Real Audio Visualizer"], header: "Now Playing",
-                      footer: "To switch speakers or AirPods, use the AirPlay button in the notch's Music tab.") {
+                      footer: "Lyrics are looked up on lrclib.net by song title and artist. Switch speakers with the AirPlay button in the Music tab.") {
             ToggleRow("Music in the Notch", isOn: $prefs.musicIsland)
             ToggleRow("Lyrics", isOn: $prefs.lyrics)
             ToggleRow("Real Audio Visualizer", isOn: $prefs.realVisualizer)
@@ -818,30 +826,44 @@ private struct LockScreenSettings: View {
     }
 }
 
+/// "Allowed ✓", or a button to go and allow it.
+private struct AllowedValue: View {
+    let allowed: Bool
+    let ask: () -> Void
+    var body: some View {
+        if allowed {
+            ValueText(text: "Allowed")
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
+        } else {
+            Button("Allow\u{2026}", action: ask).buttonStyle(SettingsCapsuleButtonStyle())
+        }
+    }
+}
+
+private struct AccessibilityRow: View {
+    @ObservedObject private var hud = HUDStatus.shared
+    var body: some View {
+        SettingRow("Accessibility") {
+            AllowedValue(allowed: hud.trusted) {
+                SystemHUD.shared.requestAccess()
+                openPrivacy("Privacy_Accessibility")
+            }
+        }
+    }
+}
+
 private struct SensorySettings: View {
     @ObservedObject private var prefs = Prefs.shared
-    @ObservedObject private var hud = HUDStatus.shared
 
     var body: some View {
         SettingsGroup(titles: ["Volume & Brightness in Notch", "Accessibility"], header: "System HUD",
                       footer: prefs.systemHUD ? "Replaces Apple's volume and brightness pop-ups. Needs Accessibility."
                                               : "Using Apple's original volume and brightness pop-ups.") {
             ToggleRow("Volume & Brightness in Notch", isOn: $prefs.systemHUD)
-            SettingRow("Accessibility") {
-                if hud.trusted {
-                    ValueText(text: "Allowed")
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                } else {
-                    Button("Allow\u{2026}") {
-                        SystemHUD.shared.requestAccess()
-                        openPrivacy("Privacy_Accessibility")
-                    }
-                    .buttonStyle(SettingsCapsuleButtonStyle())
-                }
-            }
+            AccessibilityRow()
         }
         SettingsGroup(titles: ["Haptic Feedback"], header: "Haptics",
-                      footer: "A light tap on the trackpad when the island opens.") {
+                      footer: "One light tap on the trackpad after you click.") {
             ToggleRow("Haptic Feedback", isOn: $prefs.haptics)
         }
     }
@@ -849,6 +871,7 @@ private struct SensorySettings: View {
 
 private struct BatterySettings: View {
     @ObservedObject private var prefs = Prefs.shared
+    @ObservedObject private var bluetooth = BluetoothAccess.shared
 
     var body: some View {
         SettingsGroup(titles: ["Device & Wi-Fi Alerts"], header: "Devices",
@@ -858,6 +881,14 @@ private struct BatterySettings: View {
         SettingsGroup(titles: ["Listening Mode Alerts"], header: "AirPods",
                       footer: "When AirPods switch Noise Cancellation, Transparency or Adaptive.") {
             ToggleRow("Listening Mode Alerts", isOn: $prefs.listeningModeAlerts)
+        }
+        SettingsGroup(titles: ["Bluetooth"], header: "Permission",
+                      footer: "Needed for Bluetooth devices and AirPods. Chargers, USB and Wi-Fi work without it.") {
+            SettingRow("Bluetooth") {
+                AllowedValue(allowed: bluetooth.state == .granted) {
+                    if bluetooth.state == .denied { openPrivacy("Privacy_Bluetooth") } else { bluetooth.request() }
+                }
+            }
         }
     }
 }
@@ -903,11 +934,12 @@ private struct NotificationSettings: View {
     @State private var hookMessage: String?
 
     var body: some View {
-        SettingsGroup(titles: ["Notifications in Notch", "Hide Corner Banners"], header: "Notifications",
-                      footer: "Other apps' notifications drop out of the notch; the corner banner can stay hidden.") {
+        SettingsGroup(titles: ["Notifications in Notch", "Hide Corner Banners", "Accessibility"], header: "Notifications",
+                      footer: "Other apps' notifications drop out of the notch; the corner banner can stay hidden. Needs Accessibility.") {
             ToggleRow("Notifications in Notch", isOn: $prefs.notificationsInNotch)
             ToggleRow("Hide Corner Banners", isOn: $prefs.hideSystemBanners)
                 .disabled(!prefs.notificationsInNotch)
+            AccessibilityRow()
         }
         SettingsGroup(titles: ["Claude Code Pop-ups", "Codex Pop-ups", "Pop-up Setup"], header: "Pop-ups",
                       footer: hooksReady ? "A pop-up when a Claude Code conversation or Codex task finishes."
@@ -942,7 +974,7 @@ private struct PortalSettings: View {
     var body: some View {
         SettingsGroup(titles: ["iPhone Portal", "Pairing Code"],
                       footer: portal.connectedName.map { "Connected to \($0)." }
-                          ?? "Get Portal on your iPhone, or Portal for Windows on a PC, on the same Wi-Fi, then type the pairing code once. Each code works one time.") {
+                          ?? "Get Portal on your iPhone, or Portal for Windows on a PC, on the same Wi-Fi, then type the pairing code once. What you send isn't encrypted, so use it on Wi-Fi you trust.") {
             ToggleRow("iPhone Portal", isOn: $prefs.portal)
             if prefs.portal {
                 SettingRow("Pairing Code") { ValueText(text: portal.pairCode, mono: true) }
@@ -982,7 +1014,7 @@ private struct ShelfSettings: View {
                       footer: "When the tray holds files, hovering the notch opens it.") {
             ToggleRow("Open Tray on Hover", isOn: $prefs.shelfAutoOpen)
             SettingRow("Tray") {
-                ValueText(text: shelf.items.isEmpty ? "Empty" : "^[\(shelf.items.count) file](inflect: true)")
+                ValueText(text: shelf.items.isEmpty ? "Empty" : shelf.items.count == 1 ? "1 file" : "\(shelf.items.count) files")
                 Button("Empty Tray") { shelf.clear() }
                     .buttonStyle(SettingsCapsuleButtonStyle())
                     .disabled(shelf.items.isEmpty)
@@ -997,7 +1029,8 @@ private struct AboutSettings: View {
     var body: some View {
         ProfileHeader(image: NSApp.applicationIconImage, title: "My Notch", subtitle: "Version \(appVersion)", square: true)
         SettingsGroup(titles: ["Install Updates Automatically", "Check for Updates"], header: "Updates",
-                      footer: "New versions download and install in the background.") {
+                      footer: prefs.autoUpdate ? "New versions download and install in the background."
+                                               : "You'll be told once about each new version.") {
             ToggleRow("Install Updates Automatically", isOn: $prefs.autoUpdate)
             SettingRow("Check for Updates") {
                 Button("Check Now") { Updater.shared.checkNow() }

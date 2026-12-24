@@ -7,20 +7,27 @@ import AppKit
 // Dynamic Island: a soft spring with just a hint of overshoot on the morph,
 // quicker and tighter for small feedback.
 enum NotchMotion {
+    /// System Settings → Accessibility → Reduce Motion: everything becomes a
+    /// short fade or ease, with no bounce, scaling or blur.
+    static var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    static func spring(_ response: Double, _ damping: Double) -> Animation {
+        reduced ? .easeOut(duration: 0.16) : .spring(response: response, dampingFraction: damping)
+    }
+
     /// Open / close / resize morph of the black shape.
-    static let morph = Animation.spring(response: 0.44, dampingFraction: 0.78)
+    static var morph: Animation { spring(0.44, 0.78) }
     /// The panel opening (hover onto files, click, drag-to-shelf). Measured
     /// against Canopy at 60 fps: it springs out with ~6% overshoot and
     /// settles in about half a second, a livelier pop than `morph`.
-    static let open = Animation.spring(response: 0.42, dampingFraction: 0.68)
+    static var open: Animation { spring(0.42, 0.68) }
     /// Closing back into the notch: no overshoot.
-    static let collapse = Animation.spring(response: 0.38, dampingFraction: 0.9)
+    static var collapse: Animation { spring(0.38, 0.9) }
     /// Hover "peek" and other small nudges.
-    static let nudge = Animation.spring(response: 0.3, dampingFraction: 0.7)
+    static var nudge: Animation { spring(0.3, 0.7) }
     /// Switching tabs, sliding the selection pill.
-    static let tab = Animation.spring(response: 0.34, dampingFraction: 0.84)
+    static var tab: Animation { spring(0.34, 0.84) }
     /// Button presses.
-    static let press = Animation.spring(response: 0.22, dampingFraction: 0.62)
+    static var press: Animation { spring(0.22, 0.62) }
 }
 
 // Content blooms out of the island: it scales up from the top edge and
@@ -31,8 +38,8 @@ struct BloomModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .opacity(Double(progress))
-            .scaleEffect(0.9 + 0.1 * progress, anchor: .top)
-            .blur(radius: (1 - progress) * 8)
+            .scaleEffect(NotchMotion.reduced ? 1 : 0.9 + 0.1 * progress, anchor: .top)
+            .blur(radius: NotchMotion.reduced ? 0 : (1 - progress) * 8)
     }
 }
 
@@ -59,8 +66,8 @@ struct SwapModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .opacity(Double(progress))
-            .scaleEffect(0.97 + 0.03 * progress)
-            .blur(radius: (1 - progress) * 6)
+            .scaleEffect(NotchMotion.reduced ? 1 : 0.97 + 0.03 * progress)
+            .blur(radius: NotchMotion.reduced ? 0 : (1 - progress) * 6)
     }
 }
 
@@ -156,10 +163,9 @@ struct GlassCardModifier: ViewModifier {
 
 // MARK: - Haptics
 
-/// Trackpad feedback for everything inside the island, like iOS's taptic
-/// ticks: a faint tick when the pointer lands on something you can click,
-/// and a firmer one the instant you press it. Both follow Settings →
-/// Haptic Feedback. (Force Touch trackpads only; a no-op on a mouse.)
+/// Trackpad feedback: one small tick a beat after a click, and nothing on
+/// hover (both were tried; only this felt right). Follows Settings → Haptic
+/// Feedback. (Force Touch trackpads only; a no-op on a mouse.)
 enum Haptics {
     typealias Pattern = NSHapticFeedbackManager.FeedbackPattern
     private static let log = ProcessInfo.processInfo.environment["MYNOTCH_HAPTICLOG"] == "1"
@@ -265,8 +271,9 @@ struct IslandSwitchStyle: ToggleStyle {
         .contentShape(Capsule())
         .onTapGesture {        // fires on release
             Haptics.confirm()
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) { configuration.isOn.toggle() }
+            withAnimation(NotchMotion.spring(0.28, 0.72)) { configuration.isOn.toggle() }
         }
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
     }
 }
 

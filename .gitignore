@@ -9,3 +9,6 @@ MyNotch.xcodeproj/project.xcworkspace/xcuserdata/
 PortalPhone/build/
 PortalPhone/Portal.xcodeproj/xcuserdata/
 .local-build/
+# Signing secrets: never commit these (release.sh reads release.env)
+release.env
+*.p8

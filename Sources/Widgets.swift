@@ -8,6 +8,20 @@ enum WidgetKind: String, CaseIterable, Identifiable {
     /// Tabs shown around the notch. Settings is reached by its own gear button.
     static var tabs: [WidgetKind] { allCases.filter { $0 != .settings } }
 
+    /// Switched on in Settings. The gear can't be switched off.
+    var isOn: Bool {
+        let p = Prefs.shared
+        switch self {
+        case .mirror:   return p.mirrorTab
+        case .music:    return p.musicTab
+        case .shelf:    return p.shelfTab
+        case .calendar: return p.calendarTab
+        case .settings: return true
+        }
+    }
+    /// Where to land when the wanted tab is off.
+    static var firstOn: WidgetKind { tabs.first(where: \.isOn) ?? .settings }
+
     case mirror
     case music
     case shelf

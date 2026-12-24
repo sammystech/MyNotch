@@ -58,7 +58,7 @@ final class Weather: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     /// Called when the weather is about to be shown and on pref changes.
     func sync() {
-        guard Prefs.shared.weather else { timer?.invalidate(); timer = nil; return }
+        guard Prefs.shared.weather else { timer?.invalidate(); timer = nil; started = false; return }
         if !started {
             started = true
             timer = Timer.scheduledTimer(withTimeInterval: refreshEvery, repeats: true) { [weak self] _ in
@@ -148,7 +148,15 @@ final class Weather: NSObject, ObservableObject, CLLocationManagerDelegate {
     func setCity(_ name: String) {
         Self.geocode(name) { [weak self] hit in
             guard let self else { return }
-            guard let (lat, lon, place) = hit else { self.needsLocation = self.snapshot == nil; return }
+            guard let (lat, lon, place) = hit else {
+                self.needsLocation = self.snapshot == nil
+                let alert = NSAlert()
+                alert.messageText = "Couldn't find \u{201C}\(name)\u{201D}"
+                alert.informativeText = "Check the spelling and your internet connection."
+                NSApp.activate(ignoringOtherApps: true)
+                alert.runModal()
+                return
+            }
             self.d.set(place, forKey: "weatherCity")
             self.d.set(lat, forKey: "weatherLat")
             self.d.set(lon, forKey: "weatherLon")
@@ -389,11 +397,12 @@ struct WeatherPage: View {
             }
             .buttonStyle(PressStyle())
             .help("Show calendar")
+            .accessibilityLabel("Show calendar")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black)
+        .background(Theme.panelFill)
         .onAppear { weather.sync() }
     }
 }

@@ -7,61 +7,17 @@ import Carbon
 
 // MARK: - First-run setup
 //
-// A small centred window (not the notch): Welcome → Permissions → iPhone
-// Portal → Look → Done. Every step can be skipped. Shown on launch while
+// One small window (not the notch): a scrolling list of features, each with
+// its real switch, plus an Allow button where macOS has to be asked. Nothing
+// asks until a button or switch is pressed. Shown on launch while
 // Prefs.onboarded is false, from Settings › Run Setup Again, or with
-// MYNOTCH_ONBOARD=1. MYNOTCH_ONBOARDRENDER=<dir> writes each step to PNGs.
-
-enum OnboardingStep: Int, CaseIterable {
-    case welcome, permissions, portal, look, done
-}
+// MYNOTCH_ONBOARD=1. MYNOTCH_ONBOARDRENDER=<dir> writes it to PNGs.
 
 enum PermState { case granted, denied, unknown }
 
-enum Permission: String, CaseIterable, Identifiable {
-    case accessibility, automation, calendar, camera, location, audio
-    var id: String { rawValue }
+enum Permission: CaseIterable {
+    case accessibility, automation, calendar, camera, location, audio, bluetooth
 
-    var title: String {
-        switch self {
-        case .accessibility: return "Accessibility"
-        case .automation:    return "Music & Spotify"
-        case .calendar:      return "Calendar"
-        case .camera:        return "Camera"
-        case .location:      return "Location"
-        case .audio:         return "System Audio"
-        }
-    }
-    var caption: String {
-        switch self {
-        case .accessibility: return "Volume and brightness pop-ups in the notch"
-        case .automation:    return "See and control what's playing"
-        case .calendar:      return "Today's events"
-        case .camera:        return "The mirror"
-        case .location:      return "Weather where you are"
-        case .audio:         return "Powers the real visualizer. Nothing is saved."
-        }
-    }
-    var symbol: String {
-        switch self {
-        case .accessibility: return "speaker.wave.2.fill"
-        case .automation:    return "music.note"
-        case .calendar:      return "calendar"
-        case .camera:        return "camera.fill"
-        case .location:      return "location.fill"
-        case .audio:         return "waveform"
-        }
-    }
-    var color: Color {
-        switch self {
-        case .accessibility: return .purple
-        case .automation:    return .pink
-        case .calendar:      return .red
-        case .camera:        return .gray
-        case .location:      return .blue
-        case .audio:         return .orange
-        }
-    }
     /// The System Settings privacy pane that holds this switch.
     var pane: String {
         switch self {
@@ -71,6 +27,7 @@ enum Permission: String, CaseIterable, Identifiable {
         case .camera:        return "Privacy_Camera"
         case .location:      return "Privacy_LocationServices"
         case .audio:         return "Privacy_ScreenCapture"   // "System Audio Recording Only"
+        case .bluetooth:     return "Privacy_Bluetooth"
         }
     }
     func openSettings() {
@@ -80,7 +37,7 @@ enum Permission: String, CaseIterable, Identifiable {
     }
 }
 
-/// Live granted / not-granted state for the Permissions step, re-read every
+/// Live granted / not-granted state for the setup list, re-read every
 /// 1.5 s while the window is open (grants happen in System Settings).
 final class PermissionCenter: ObservableObject {
     @Published private(set) var states: [Permission: PermState] = [:]
@@ -119,6 +76,7 @@ final class PermissionCenter: ObservableObject {
         }
         s[.audio] = AudioCaptureAccess.state
         s[.automation] = automation
+        s[.bluetooth] = BluetoothAccess.current
         if s != states { states = s }
         // Apple Events checks can block (a hung Music), so off the main thread.
         aeQueue.async { [weak self] in
@@ -131,7 +89,7 @@ final class PermissionCenter: ObservableObject {
         }
     }
 
-    /// The one button on each row. Reuses each feature's own request path.
+    /// A row's Allow button. Reuses each feature's own request path.
     func request(_ p: Permission) {
         if states[p] == .denied { p.openSettings(); return }
         switch p {
@@ -152,6 +110,8 @@ final class PermissionCenter: ObservableObject {
             AVCaptureDevice.requestAccess(for: .video) { _ in DispatchQueue.main.async { self.refresh() } }
         case .location:
             Weather.shared.locate()
+        case .bluetooth:
+            BluetoothAccess.shared.request()
         case .audio:
             // Creating the visualizer's process tap is what asks; let it stop
             // again on its own if nothing in the island is using it.
@@ -222,7 +182,7 @@ enum MusicAutomation {
 
 final class Onboarding: NSObject, NSWindowDelegate {
     static let shared = Onboarding()
-    static let size = CGSize(width: 440, height: 480)
+    static let size = CGSize(width: 440, height: 600)
 
     private var window: NSWindow?
     private let permissions = PermissionCenter()
@@ -235,6 +195,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     }
 
     func show() {
+        prepareFirstRun()
         if let w = window { NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil); return }
         let root = OnboardingView(permissions: permissions, onFinish: { [weak self] in self?.finish() })
         let w = NSWindow(contentRect: NSRect(origin: .zero, size: Self.size),
@@ -260,9 +221,20 @@ final class Onboarding: NSObject, NSWindowDelegate {
         w.makeKeyAndOrderFront(nil)
     }
 
+    /// Before a new user's setup: whatever macOS would ask about at launch
+    /// waits for its button (or switch) in the list.
+    private func prepareFirstRun() {
+        let d = UserDefaults.standard
+        guard !Prefs.shared.onboarded, !d.bool(forKey: BluetoothAccess.askLaterKey) else { return }
+        d.set(true, forKey: BluetoothAccess.askLaterKey)
+        d.set(true, forKey: "askedAccessibility")       // SystemHUD's one-time prompt
+        // Watching for AirDrops means reading Downloads, which asks: starts off, like Portal.
+        if d.object(forKey: "prefAirDropLanding") == nil { Prefs.shared.airDropLanding = false }
+    }
+
     private func finish() { window?.close() }
 
-    /// "Open Settings…" on the last step: close setup, open the Settings window.
+    /// "Open Settings…": close setup, open the Settings window.
     func finishOpeningSettings() {
         window?.close()
         SettingsWindowController.shared.show()
@@ -277,7 +249,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
 
     // MARK: Offscreen render (MYNOTCH_ONBOARDRENDER=<dir>)
 
-    /// Writes every step in Dark and Light to <dir>/onboarding-<n>-<step>-<look>.png
+    /// Writes the whole list in every look to <dir>/onboarding-<look>.png
     /// and returns true (the caller quits before anything else starts).
     @MainActor static func renderIfRequested() -> Bool {
         guard let dir = ProcessInfo.processInfo.environment["MYNOTCH_ONBOARDRENDER"] else { return false }
@@ -287,21 +259,16 @@ final class Onboarding: NSObject, NSWindowDelegate {
         let saved = Theme.shared.look
         for look in [Look.dark, .light, .glass] {
             Theme.shared.look = look
-            for step in OnboardingStep.allCases {
-                let view = OnboardingView(permissions: perms, onFinish: {}, initialStep: step, rendering: true)
-                    .frame(width: size.width, height: size.height)
-                let r = ImageRenderer(content: view)
-                r.scale = 2
-                let name = "onboarding-\(step.rawValue + 1)-\(step)-\(look.rawValue).png"
-                if let cg = r.cgImage {
-                    let rep = NSBitmapImageRep(cgImage: cg)
-                    if let png = rep.representation(using: .png, properties: [:]) {
-                        try? png.write(to: out.appendingPathComponent(name))
-                        print("ONBOARDRENDER \(out.appendingPathComponent(name).path)")
-                    }
-                } else {
-                    print("ONBOARDRENDER failed \(name)")
-                }
+            let view = OnboardingView(permissions: perms, onFinish: {}, rendering: true)
+                .frame(width: size.width)
+            let r = ImageRenderer(content: view)
+            r.scale = 2
+            let file = out.appendingPathComponent("onboarding-\(look.rawValue).png")
+            if let cg = r.cgImage, let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) {
+                try? png.write(to: file)
+                print("ONBOARDRENDER \(file.path)")
+            } else {
+                print("ONBOARDRENDER failed \(file.lastPathComponent)")
             }
         }
         Theme.shared.look = saved
@@ -316,38 +283,42 @@ struct OnboardingView: View {
     let onFinish: () -> Void
     var rendering = false
     @ObservedObject private var theme = Theme.shared
-    @ObservedObject private var prefs = Prefs.shared
-    @State private var step: OnboardingStep
-
-    init(permissions: PermissionCenter, onFinish: @escaping () -> Void,
-         initialStep: OnboardingStep = .welcome, rendering: Bool = false) {
-        self.permissions = permissions
-        self.onFinish = onFinish
-        self.rendering = rendering
-        _step = State(initialValue: initialStep)
-    }
 
     var body: some View {
         VStack(spacing: 0) {
-            Group {
-                switch step {
-                case .welcome:     WelcomeStep()
-                case .permissions: PermissionsStep(permissions: permissions)
-                case .portal:      PortalStep()
-                case .look:        LookStep()
-                case .done:        DoneStep()
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 32)
-            .padding(.top, 34)
-            .transition(.opacity)
-            .id(step)
+            // ImageRenderer can't draw a scroll view; it gets the full length.
+            if rendering { page } else { ScrollView { page } }
             footer
         }
         .foregroundColor(.ink)
         .background(background.ignoresSafeArea())
         .environment(\.colorScheme, theme.scheme)
+    }
+
+    private var page: some View {
+        VStack(spacing: 14) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 56, height: 56)
+                .accessibilityHidden(true)
+            VStack(spacing: 5) {
+                Text("Set Up My Notch")
+                    .font(.system(size: 21, weight: .semibold))
+                    .tracking(-0.3)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Rest the pointer on the notch to peek, click to open.\nKeep what you'll use; change it any time in Settings.")
+                    .font(.system(size: 12.5))
+                    .foregroundColor(.ink.opacity(0.6))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.bottom, 4)
+            FeatureList(permissions: permissions)
+            LookPicker()
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 34)
+        .padding(.bottom, 16)
     }
 
     @ViewBuilder private var background: some View {
@@ -362,67 +333,132 @@ struct OnboardingView: View {
 
     private var footer: some View {
         HStack {
-            Group {
-                if step == .welcome {
-                    Button("Skip Setup") { onFinish() }
-                } else if step != .done {
-                    Button("Back") { go(-1) }
-                } else {
-                    Color.clear.frame(height: 1)
-                }
-            }
-            .buttonStyle(PressStyle(scale: 0.95))
-            .font(.system(size: 12, weight: .medium))
-            .foregroundColor(.ink.opacity(0.5))
-            .frame(width: 96, alignment: .leading)
-
+            Button("All Settings\u{2026}") { Onboarding.shared.finishOpeningSettings() }
+                .buttonStyle(PressStyle(scale: 0.95))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(.ink.opacity(0.6))
             Spacer()
-            HStack(spacing: 6) {
-                ForEach(OnboardingStep.allCases, id: \.self) { s in
-                    Capsule()
-                        .fill(Color.ink.opacity(s == step ? 0.85 : 0.18))
-                        .frame(width: s == step ? 16 : 6, height: 6)
-                }
-            }
-            Spacer()
-
-            Button { step == .done ? onFinish() : go(1) } label: {
-                Text(step == .done ? "Done" : "Continue")
+            Button(action: onFinish) {
+                Text("Done")
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundColor(.inkInverse)
-                    .padding(.horizontal, 16).frame(height: 28)
+                    .padding(.horizontal, 20).frame(height: 28)
                     .background(Capsule().fill(Color.ink))
                     .contentShape(Capsule())
             }
             .buttonStyle(PressStyle(scale: 0.95))
             .keyboardShortcut(.defaultAction)
-            .frame(width: 96, alignment: .trailing)
         }
         .padding(.horizontal, 24)
-        .padding(.bottom, 22)
-        .padding(.top, 10)
-    }
-
-    private func go(_ d: Int) {
-        guard let next = OnboardingStep(rawValue: step.rawValue + d) else { return }
-        withAnimation(.easeInOut(duration: 0.2)) { step = next }
+        .padding(.vertical, 14)
+        .overlay(alignment: .top) { Rectangle().fill(Color.ink.opacity(0.08)).frame(height: 0.5) }
     }
 }
 
-private struct StepHeader: View {
-    let title: String
-    let subtitle: String
+/// Every feature worth deciding on up front. The rest is in Settings.
+private struct FeatureList: View {
+    @ObservedObject var permissions: PermissionCenter
+    @ObservedObject private var prefs = Prefs.shared
+    @ObservedObject private var portal = PortalReceiver.shared
+    @State private var hooksReady = HookInstaller.allInstalled
+    @State private var hookMessage: String?
+
     var body: some View {
-        VStack(spacing: 6) {
-            Text(title)
-                .font(.system(size: 21, weight: .semibold))
-                .tracking(-0.3)
-            Text(subtitle)
-                .font(.system(size: 12.5))
-                .foregroundColor(.ink.opacity(0.55))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(spacing: 0) {
+            row("Music", "What's playing, beside the notch", "music.note", .pink, $prefs.musicIsland, needs: .automation)
+            line
+            row("Moving Bars", "Follow the sound. Never recorded.", "waveform", .orange, $prefs.realVisualizer, needs: .audio)
+            line
+            row("Volume & Brightness", "In the notch instead of macOS's pop-ups", "speaker.wave.2.fill", .purple, $prefs.systemHUD, needs: .accessibility)
+            line
+            row("Notifications", "Other apps' banners drop from the notch", "bell.badge.fill", .red, $prefs.notificationsInNotch, needs: .accessibility)
+            line
+            row("Device Alerts", "Chargers, USB, Wi-Fi, Bluetooth", "bolt.fill", .green, $prefs.deviceAlerts, needs: .bluetooth)
+            line
+            row("Calendar", "Today's events", "calendar", .red, $prefs.calendarTab, needs: .calendar)
+            line
+            row("Weather", "Where you are, in the Calendar tab", "cloud.sun.fill", .blue, $prefs.weather, needs: .location)
+            line
+            row("Mirror", "Your camera, for a quick look", "camera.fill", .gray, $prefs.mirrorTab, needs: .camera)
+            line
+            row("File Tray", "Drag files to the notch to hold them", "tray.full.fill", .indigo, $prefs.shelfTab)
         }
+        .modifier(ListCard())
+        VStack(spacing: 0) {
+            if HookInstaller.claudePresent || HookInstaller.codexPresent {
+                row("Claude & Codex", hookMessage ?? "A pop-up when a task finishes", "sparkles", .brown, agents) {
+                    if !hooksReady {
+                        GlassPillButton(title: "Set Up") {
+                            let message = HookInstaller.install()
+                            hooksReady = HookInstaller.allInstalled
+                            hookMessage = hooksReady ? nil : message
+                        }
+                        .accessibilityLabel("Set up Claude and Codex pop-ups")
+                    }
+                }
+                line
+            }
+            // These two ask macOS the moment they're switched on (local network, Downloads folder).
+            row("Portal", prefs.portal ? "Type \(portal.pairCode) in Portal on your iPhone or PC"
+                                       : "Send files here from your iPhone or PC", "iphone.radiowaves.left.and.right", .cyan, $prefs.portal)
+            line
+            row("AirDrop Landing", "Animates files AirDropped to this Mac", "arrow.down.circle.fill", .blue, $prefs.airDropLanding)
+        }
+        .modifier(ListCard())
+    }
+
+    private var agents: Binding<Bool> {
+        Binding(get: { prefs.claudePopups || prefs.codexPopups },
+                set: { prefs.claudePopups = $0; prefs.codexPopups = $0 })
+    }
+
+    private var line: some View {
+        Rectangle().fill(Color.ink.opacity(0.08)).frame(height: 0.5).padding(.leading, 38)
+    }
+
+    /// Allow shows only while the feature is on and still needs it.
+    private func row(_ title: String, _ caption: String, _ symbol: String, _ color: Color,
+                     _ value: Binding<Bool>, needs p: Permission) -> some View {
+        row(title, caption, symbol, color, value) {
+            if value.wrappedValue {
+                switch permissions.states[p] ?? .unknown {
+                case .granted: EmptyView()
+                case .denied:
+                    GlassPillButton(title: "Allow\u{2026}") { permissions.request(p) }
+                        .help("Turned off in System Settings")
+                        .accessibilityLabel("Allow \(title) in System Settings")
+                case .unknown:
+                    GlassPillButton(title: "Allow") { permissions.request(p) }
+                        .accessibilityLabel("Allow \(title)")
+                }
+            }
+        }
+    }
+
+    private func row<Extra: View>(_ title: String, _ caption: String, _ symbol: String, _ color: Color, _ value: Binding<Bool>,
+                                  @ViewBuilder extra: () -> Extra = { EmptyView() }) -> some View {
+        HStack(spacing: 12) {
+            Tile(symbol: symbol, color: color)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 12.5, weight: .medium))
+                Text(caption)
+                    .font(.system(size: 10.5))
+                    .foregroundColor(.ink.opacity(0.55))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 6)
+            extra()
+            Toggle(title, isOn: value)
+                .toggleStyle(IslandSwitchStyle())
+                .labelsHidden()
+        }
+        .padding(.vertical, 7)
+    }
+}
+
+private struct ListCard: ViewModifier {
+    func body(content: Content) -> some View {
+        content.padding(.horizontal, 12).padding(.vertical, 2).glassCard()
     }
 }
 
@@ -440,189 +476,6 @@ private struct Tile: View {
             .overlay(Image(systemName: symbol)
                 .font(.system(size: size * 0.46, weight: .semibold))
                 .foregroundColor(.white))
-    }
-}
-
-private struct WelcomeStep: View {
-    var body: some View {
-        VStack(spacing: 22) {
-            Spacer(minLength: 0)
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 72, height: 72)
-                .shadow(color: .black.opacity(0.3), radius: 6, y: 3)
-            StepHeader(title: "Welcome to My Notch",
-                       subtitle: "Your notch becomes a little island for music, your day and your files.")
-                .frame(maxWidth: 300)
-            VStack(alignment: .leading, spacing: 14) {
-                feature("cursorarrow.motionlines", "Hover to peek", "Rest the pointer on the notch for a quick look.")
-                feature("cursorarrow.click.2", "Click to open", "Music, calendar, mirror, files and settings.")
-            }
-            .padding(.top, 4)
-            Spacer(minLength: 0)
-        }
-    }
-
-    private func feature(_ symbol: String, _ title: String, _ text: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 17, weight: .medium))
-                .frame(width: 28)
-                .foregroundColor(.ink.opacity(0.85))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .semibold))
-                Text(text).font(.system(size: 12)).foregroundColor(.ink.opacity(0.55))
-            }
-        }
-    }
-}
-
-private struct PermissionsStep: View {
-    @ObservedObject var permissions: PermissionCenter
-    var body: some View {
-        VStack(spacing: 16) {
-            StepHeader(title: "Permissions",
-                       subtitle: "Allow only what you'll use. You can change these later.")
-            VStack(spacing: 0) {
-                ForEach(Array(Permission.allCases.enumerated()), id: \.element) { i, p in
-                    if i > 0 {
-                        Rectangle().fill(Color.ink.opacity(0.08)).frame(height: 0.5).padding(.leading, 38)
-                    }
-                    row(p)
-                }
-            }
-            .padding(.horizontal, 12).padding(.vertical, 2)
-            .glassCard()
-            Spacer(minLength: 0)
-        }
-    }
-
-    private func row(_ p: Permission) -> some View {
-        let state = permissions.states[p] ?? .unknown
-        return HStack(spacing: 12) {
-            Tile(symbol: p.symbol, color: p.color)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(p.title).font(.system(size: 12.5, weight: .medium))
-                Text(p.caption)
-                    .font(.system(size: 10.5))
-                    .foregroundColor(.ink.opacity(0.5))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.9)
-            }
-            Spacer(minLength: 6)
-            switch state {
-            case .granted:
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 17))
-                    .foregroundColor(Color(red: 0.2, green: 0.78, blue: 0.35))
-                    .frame(height: 24)
-            case .denied:
-                GlassPillButton(title: "Settings") { permissions.request(p) }
-            case .unknown:
-                GlassPillButton(title: "Allow") { permissions.request(p) }
-            }
-        }
-        .padding(.vertical, 7)
-    }
-}
-
-private struct PortalStep: View {
-    var body: some View {
-        VStack(spacing: 22) {
-            Spacer(minLength: 0)
-            Tile(symbol: "iphone.radiowaves.left.and.right", color: .cyan, size: 64)
-            StepHeader(title: "iPhone Portal",
-                       subtitle: "Get My Notch Portal on your iPhone to send photos, files and your clipboard here. To pair, type the code shown in the notch.")
-                .frame(maxWidth: 330)
-            Spacer(minLength: 0)
-        }
-    }
-}
-
-private struct LookStep: View {
-    @ObservedObject private var prefs = Prefs.shared
-    var body: some View {
-        VStack(spacing: 24) {
-            Spacer(minLength: 0)
-            StepHeader(title: "Pick a Look", subtitle: "How the open island looks. Change it later in Settings.")
-            HStack(spacing: 14) {
-                ForEach(Look.allCases) { look in
-                    let on = prefs.look == look.rawValue
-                    Button {
-                        withAnimation(NotchMotion.tab) { prefs.look = look.rawValue }
-                    } label: {
-                        VStack(spacing: 8) {
-                            swatch(look)
-                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(on ? Color.accentColor : Color.ink.opacity(0.12),
-                                                  lineWidth: on ? 2.5 : 0.8))
-                            Text(look.title)
-                                .font(.system(size: 12, weight: on ? .semibold : .regular))
-                                .foregroundColor(.ink.opacity(on ? 1 : 0.6))
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressStyle(scale: 0.96))
-                }
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    /// A tiny open island in that look.
-    private func swatch(_ look: Look) -> some View {
-        let fill: AnyShapeStyle
-        let ink: Color
-        switch look {
-        case .dark:  fill = AnyShapeStyle(Color.black); ink = .white
-        case .light: fill = AnyShapeStyle(Color(white: 0.965)); ink = Color(white: 0.08)
-        case .glass:
-            fill = AnyShapeStyle(LinearGradient(colors: [Color(red: 0.45, green: 0.55, blue: 0.75), Color(red: 0.25, green: 0.22, blue: 0.4)],
-                                                startPoint: .topLeading, endPoint: .bottomTrailing))
-            ink = .white
-        }
-        return ZStack(alignment: .top) {
-            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(fill)
-            if look == .glass {
-                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.12))
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Capsule().fill(Color.black).frame(width: 34, height: 9)
-                    .frame(maxWidth: .infinity)
-                HStack(spacing: 6) {
-                    RoundedRectangle(cornerRadius: 4).fill(ink.opacity(0.85)).frame(width: 22, height: 22)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Capsule().fill(ink.opacity(0.8)).frame(width: 40, height: 4)
-                        Capsule().fill(ink.opacity(0.4)).frame(width: 28, height: 4)
-                    }
-                }
-                Capsule().fill(ink.opacity(0.25)).frame(height: 3)
-            }
-            .padding(.horizontal, 12)
-        }
-        .frame(width: 108, height: 78)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-}
-
-private struct DoneStep: View {
-    var body: some View {
-        VStack(spacing: 22) {
-            Spacer(minLength: 0)
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 60, weight: .regular))
-                .foregroundColor(Color(red: 0.2, green: 0.78, blue: 0.35))
-            StepHeader(title: "You're All Set",
-                       subtitle: "Move the pointer to the notch to start. You can run this setup again from Settings.")
-                .frame(maxWidth: 320)
-            Button { Onboarding.shared.finishOpeningSettings() } label: {
-                Text("Open Settings\u{2026}")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.ink.opacity(0.6))
-                    .underline()
-            }
-            .buttonStyle(PressStyle(scale: 0.95))
-            Spacer(minLength: 0)
-        }
+            .accessibilityHidden(true)
     }
 }

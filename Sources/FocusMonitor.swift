@@ -70,10 +70,10 @@ final class FocusMonitor: ObservableObject {
     private static func announce(on mode: FocusMode?, off previous: FocusMode?) {
         if let m = mode {
             Toasts.shared.show(title: m.name, subtitle: "On", icon: "device:\(m.symbol)#\(m.tintHex)",
-                               sound: nil, badge: nil)
+                               sound: nil, badge: nil, key: "focus")
         } else if let p = previous {
             Toasts.shared.show(title: p.name, subtitle: "Off", icon: "device:\(p.symbol)#8E8E93",
-                               sound: nil, badge: nil)
+                               sound: nil, badge: nil, key: "focus")
         }
     }
 

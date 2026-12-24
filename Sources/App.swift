@@ -116,6 +116,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var loginMenuItem: NSMenuItem!
     private let launchKey = "launchAtLogin"
+    private var bag = Set<AnyCancellable>()
+    private var hideHotKey: EventHotKeyRef?
 
     // mynotch://notify?title=…&subtitle=… → a toast out of the notch.
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -219,20 +221,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // when a launch-at-login app starts. Keep them off the launch path.
         DispatchQueue.global(qos: .utility).async { [weak self] in self?.syncLoginItem() }
         Updater.shared.checkInBackgroundIfDue()   // silent; speaks up only if there is news
-        SystemHUD.shared.sync()                    // volume/brightness → island
-        // Portal + AirDrop first: SystemEvents' Bluetooth registration can wait on a
-        // permission prompt, and nothing after it starts until that's answered.
-        PortalReceiver.shared.sync()               // iPhone Portal → files land on the Mac
-        AirDropWatcher.shared.sync()               // AirDropped files get the Portal landing
-        SystemEvents.shared.sync()                 // USB / Bluetooth / Wi-Fi / charger → notch
-        NotificationMirror.shared.sync()           // other apps' notification banners → notch
         LockScreenMusic.shared.start()             // Now Playing card on the lock screen
         LyricsController.shared.sync()             // synced lyrics follow the playing track
-        PortalSender.shared.sync()                 // …and Mac → iPhone while Portal is open there
         HookInstaller.refreshInstalledScripts()    // keep Claude/Codex pop-up scripts current
-        FocusMonitor.shared.sync()                 // active Focus -> symbol + pop-up
         ScreenCorners.shared.sync()                // rounded bottom screen corners
-        ListeningMode.shared.sync()                // AirPods noise-control changes → pop-up
+        // Everything that can bring up a permission prompt waits until setup is
+        // done, so a new Mac isn't met by a wall of them.
+        Prefs.shared.$onboarded.filter { $0 }.first()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.startServices() }
+            .store(in: &bag)
 
         // Debug hook for screenshot verification (MYNOTCH_EXPAND=1 [MYNOTCH_TAB=…]).
         let env = ProcessInfo.processInfo.environment
@@ -365,6 +363,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Runs once, when setup is finished (at launch for everyone who has been through it).
+    private func startServices() {
+        SystemHUD.shared.sync()                    // volume/brightness → island
+        // Portal + AirDrop first: SystemEvents' Bluetooth registration can wait on a
+        // permission prompt, and nothing after it starts until that's answered.
+        PortalReceiver.shared.sync()               // iPhone Portal → files land on the Mac
+        PortalSender.shared.sync()                 // …and Mac → iPhone while Portal is open there
+        AirDropWatcher.shared.sync()               // AirDropped files get the Portal landing
+        SystemEvents.shared.sync()                 // USB / Bluetooth / Wi-Fi / charger → notch
+        NotificationMirror.shared.sync()           // other apps' notification banners → notch
+        FocusMonitor.shared.sync()                 // active Focus -> symbol + pop-up
+        ListeningMode.shared.sync()                // AirPods noise-control changes → pop-up
+    }
+
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
@@ -390,6 +402,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// "Send Clipboard to <phone>" for every phone with Portal open, rebuilt each time the menu opens.
     func menuNeedsUpdate(_ menu: NSMenu) {
+        loginMenuItem.state = Prefs.shared.launchAtLogin ? .on : .off
         let tag = 0x504F5254
         menu.items.filter { $0.tag == tag }.forEach(menu.removeItem)
         let peers = PortalSender.shared.peers
@@ -412,48 +425,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Launch at login
 
+    /// Off-main. On by default. If macOS merely lost the item (an update can do
+    /// that) it's put back; if the user switched it off in System Settings
+    /// (.requiresApproval) that choice wins and our switch follows.
     private func syncLoginItem() {
         let defaults = UserDefaults.standard
-        if defaults.object(forKey: launchKey) == nil {
-            defaults.set(true, forKey: launchKey)   // on by default
-        }
-        applyLoginItem(defaults.bool(forKey: launchKey))
-        updateLoginMenuItem()
-        DispatchQueue.main.async { Prefs.shared.objectWillChange.send() }
-    }
-
-    private func applyLoginItem(_ on: Bool) {
-        do {
-            let service = SMAppService.mainApp
-            if on, service.status != .enabled {
-                try service.register()
-            } else if !on, service.status == .enabled {
-                try service.unregister()
+        let service = SMAppService.mainApp
+        let wanted = defaults.object(forKey: launchKey) == nil || defaults.bool(forKey: launchKey)
+        if wanted, service.status == .notRegistered || service.status == .notFound {
+            do { try service.register() }
+            catch {
+                // Couldn't ask (a copy outside Applications, say). That isn't the
+                // user switching it off: leave the setting alone and try next launch.
+                NSLog("MyNotch login-item error: \(error.localizedDescription)")
+                return
             }
-        } catch {
-            NSLog("MyNotch login-item error: \(error.localizedDescription)")
         }
-        NSLog("MyNotch login-item status: \(SMAppService.mainApp.status.rawValue)")
+        let actual = service.status == .enabled
+        DispatchQueue.main.async { Prefs.shared.readLogin(actual) }
     }
 
-    // Reads status off-main (sync XPC), applies the checkmark on main (AppKit).
-    private func updateLoginMenuItem() {
-        let enabled = SMAppService.mainApp.status == .enabled
-        DispatchQueue.main.async { [weak self] in
-            self?.loginMenuItem?.state = enabled ? .on : .off
-        }
-    }
-
-    @objc private func toggleLoginItem() {
-        let defaults = UserDefaults.standard
-        let newValue = !defaults.bool(forKey: launchKey)
-        defaults.set(newValue, forKey: launchKey)
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            guard let self else { return }
-            self.applyLoginItem(newValue)
-            self.updateLoginMenuItem()
-        }
-    }
+    @objc private func toggleLoginItem() { Prefs.shared.launchAtLogin.toggle() }
 
     @objc private func checkUpdates() { Updater.shared.checkNow() }
 
@@ -473,13 +465,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.async { Prefs.shared.notchHidden.toggle() }
             return noErr
         }, 1, &spec, nil, nil)
-        var ref: EventHotKeyRef?
+        syncHideHotKey()
+        NotificationCenter.default.addObserver(forName: .hideShortcutChanged, object: nil, queue: .main) { [weak self] _ in
+            self?.syncHideHotKey()
+        }
+    }
+
+    private func syncHideHotKey() {
+        if let ref = hideHotKey { UnregisterEventHotKey(ref); hideHotKey = nil }
+        let on = Prefs.shared.hideShortcut
+        hideMenuItem?.keyEquivalent = on ? "n" : ""
+        guard on else { return }
         RegisterEventHotKey(UInt32(kVK_ANSI_N), UInt32(controlKey | optionKey | cmdKey),
-                            EventHotKeyID(signature: OSType(0x4D4E5448), id: 1), GetApplicationEventTarget(), 0, &ref)
+                            EventHotKeyID(signature: OSType(0x4D4E5448), id: 1), GetApplicationEventTarget(), 0, &hideHotKey)
     }
 
     @objc private func toggleNotch() {
-        NotchState.shared.expanded.toggle()
+        if Prefs.shared.notchHidden { Prefs.shared.notchHidden = false }
+        let s = NotchState.shared
+        if !s.selected.isOn { s.selected = .firstOn }
+        withAnimation(NotchMotion.open) { s.expanded.toggle() }
     }
 
     @objc private func quit() { NSApp.terminate(nil) }

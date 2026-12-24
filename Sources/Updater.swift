@@ -13,7 +13,10 @@ final class Updater {
     static let repo = "sammystech/MyNotch"
     private let lastCheckKey = "lastUpdateCheck"
     private let skipKey = "skipVersion"
+    private let attemptedKey = "updateAttempted"    // version we last quit to install by ourselves
+    private let announcedKey = "updateAnnounced"    // version the "is available" pop-up already named
     private var checking = false
+    private var waitingToInstall = false            // main thread
 
     var currentVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
@@ -25,7 +28,8 @@ final class Updater {
 
     /// Silent check shortly after launch and then every 6 hours for as long
     /// as the app runs (it lives for days, so a launch-only check went stale).
-    /// With "Install Updates Automatically" on, a new version installs itself.
+    /// With "Install Updates Automatically" on, a new version installs itself;
+    /// off, each new version is announced once.
     func checkInBackgroundIfDue() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
             self?.check(interactive: false)
@@ -90,7 +94,11 @@ final class Updater {
             }
             // Respect a previous "Skip this version" unless they asked explicitly.
             if !interactive, UserDefaults.standard.string(forKey: self.skipKey) == latest { return }
-            if !interactive && Prefs.shared.autoUpdate {
+            // One automatic try per version: if we already quit to install it and
+            // are still on the old one, trying again would quit and relaunch forever.
+            let d = UserDefaults.standard
+            if !interactive && Prefs.shared.autoUpdate && Self.installBlocker == nil
+                && d.string(forKey: self.attemptedKey) != latest {
                 self.installWhenIdle(dmgURL, version: latest)
             } else {
                 if interactive {
@@ -100,10 +108,13 @@ final class Updater {
                     // window of the app — the notch included — and from a
                     // background accessory app it can open behind other
                     // windows, so the notch just looked frozen.
+                    guard d.string(forKey: self.announcedKey) != latest else { return }
                     DispatchQueue.main.async {
+                        guard Prefs.shared.onboarded, !Prefs.shared.notchHidden else { return }   // unseen: say it next time
+                        d.set(latest, forKey: self.announcedKey)
                         Toasts.shared.show(title: "My Notch \(latest) is available",
                                            subtitle: "Settings → Check for Updates to install",
-                                           icon: "device:arrow.down.circle.fill", sound: nil, badge: nil)
+                                           icon: "device:arrow.down.circle.fill", sound: nil, badge: nil, key: "update")
                     }
                 }
             }
@@ -156,17 +167,28 @@ final class Updater {
     // MARK: Automatic install
 
     /// Don't yank the app out from under someone mid-use: wait until the
-    /// notch is closed and nothing is being dragged/scrubbed, then install.
+    /// notch is closed, nothing is being dragged/scrubbed and no window (setup,
+    /// Settings, an alert) is open, then install.
     private func installWhenIdle(_ url: URL, version: String) {
         DispatchQueue.main.async {
-            let s = NotchState.shared
-            if s.expanded || s.interacting || s.fileDragArmed || s.hud != nil {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 60) { self.installWhenIdle(url, version: version) }
-                return
-            }
-            NSLog("MyNotch auto-updating to \(version)")
-            self.download(url, version: version, interactive: false)
+            guard !self.waitingToInstall else { return }      // an earlier check is already waiting
+            self.waitingToInstall = true
+            self.installIfIdle(url, version: version)
         }
+    }
+
+    private func installIfIdle(_ url: URL, version: String) {
+        guard Prefs.shared.autoUpdate else { waitingToInstall = false; return }     // switched off meanwhile
+        let s = NotchState.shared
+        let windowOpen = NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) }
+        if s.expanded || s.interacting || s.fileDragArmed || s.hud != nil || s.toast != nil
+            || windowOpen || !Prefs.shared.onboarded {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60) { self.installIfIdle(url, version: version) }
+            return
+        }
+        waitingToInstall = false
+        NSLog("MyNotch auto-updating to \(version)")
+        download(url, version: version, interactive: false)
     }
 
     // MARK: Download + install
@@ -178,7 +200,23 @@ final class Updater {
         if interactive { alert(title, body) }
     }
 
+    /// Why this copy can't replace itself, or nil. Checked before downloading.
+    static var installBlocker: String? {
+        let path = Bundle.main.bundlePath, fm = FileManager.default
+        let writable = fm.isWritableFile(atPath: (path as NSString).deletingLastPathComponent) && fm.isWritableFile(atPath: path)
+        // Opened straight from the disk image, or run by macOS from a
+        // temporary read-only copy ("translocated") because it was never moved.
+        if path.contains("/AppTranslocation/") || (path.hasPrefix("/Volumes/") && !writable) {
+            return "Move My Notch to your Applications folder, open it from there, then try again."
+        }
+        if !writable {
+            return "This account isn't allowed to replace My Notch. Download the new version from github.com/\(repo)/releases."
+        }
+        return nil
+    }
+
     private func download(_ url: URL, version: String, interactive: Bool = true) {
+        if let why = Self.installBlocker { fail("Can't update this copy", why, interactive: interactive); return }
         URLSession.shared.downloadTask(with: url) { [weak self] tmp, _, error in
             guard let self else { return }
             guard let tmp else {
@@ -203,55 +241,17 @@ final class Updater {
                 self.fail("Update download was damaged", "It will be retried later.", interactive: interactive)
                 return
             }
-            self.install(dmg: dest, interactive: interactive)
+            self.install(dmg: dest, version: version, interactive: interactive)
         }.resume()
     }
 
     /// Hands the swap to a detached script: we can't replace our own bundle
     /// while running, so the script waits for us to quit, copies, and reopens.
-    private func install(dmg: URL, interactive: Bool = true) {
-        let appPath = Bundle.main.bundlePath
-        let script = """
-        #!/bin/bash
-        # No `set -e`: any failure must still reach the relaunch below. The
-        # EXIT trap guarantees the app comes back whatever happens.
-        DMG="\(dmg.path)"
-        APP="\(appPath)"
-        MOUNT=$(mktemp -d /tmp/mynotch-update-XXXXXX)
-        trap 'hdiutil detach "$MOUNT" -quiet 2>/dev/null; open "$APP"' EXIT
-
-        # Wait for the running copy to actually exit (max ~10s).
-        for _ in $(seq 1 50); do
-          pgrep -f "$APP/Contents/MacOS/" >/dev/null || break
-          sleep 0.2
-        done
-
-        hdiutil attach "$DMG" -nobrowse -quiet -mountpoint "$MOUNT"
-        NEW=$(find "$MOUNT" -maxdepth 1 -name "*.app" -print -quit)
-        # Only ever swap in a build that's intact AND signed by our own
-        # Developer ID team — updates can install without anyone clicking.
-        if [ -n "$NEW" ] && ! { codesign --verify --deep --strict "$NEW" 2>/dev/null \
-             && codesign -dv "$NEW" 2>&1 | grep -q "TeamIdentifier=CH6CSBA54G"; }; then
-          NEW=""
-        fi
-        if [ -n "$NEW" ]; then
-          # Copy next to it first; only replace once the copy is complete, so a
-          # failed copy leaves the working app in place instead of none.
-          rm -rf "$APP.new"
-          if cp -R "$NEW" "$APP.new"; then
-            rm -rf "$APP" && mv "$APP.new" "$APP"
-            xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
-          else
-            rm -rf "$APP.new"
-          fi
-        fi
-        hdiutil detach "$MOUNT" -quiet || true
-        rm -rf "$MOUNT" "$DMG"
-        """
+    private func install(dmg: URL, version: String, interactive: Bool = true) {
         let path = FileManager.default.temporaryDirectory
             .appendingPathComponent("mynotch-update.sh")
         do {
-            try script.write(to: path, atomically: true, encoding: .utf8)
+            try Self.swapScript.write(to: path, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path.path)
         } catch {
             fail("Update failed", error.localizedDescription, interactive: interactive); return
@@ -259,10 +259,54 @@ final class Updater {
 
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/bash")
-        task.arguments = [path.path]
+        task.arguments = [path.path, dmg.path, Bundle.main.bundlePath]
         do { try task.run() } catch {
             fail("Update failed", error.localizedDescription, interactive: interactive); return
         }
+        UserDefaults.standard.set(version, forKey: attemptedKey)
         DispatchQueue.main.async { NSApp.terminate(nil) }
     }
+
+    /// $1 = the .dmg, $2 = the installed app.
+    static let swapScript = #"""
+    #!/bin/bash
+    # No `set -e`: any failure must still reach the relaunch below. The
+    # EXIT trap guarantees the app comes back whatever happens.
+    DMG="$1"
+    APP="$2"
+    MOUNT=$(mktemp -d /tmp/mynotch-update-XXXXXX)
+    trap 'hdiutil detach "$MOUNT" -quiet 2>/dev/null; open "$APP"' EXIT
+
+    # Wait for the running copy to actually exit (max ~10s).
+    for _ in $(seq 1 50); do
+      pgrep -f "$APP/Contents/MacOS/" >/dev/null || break
+      sleep 0.2
+    done
+
+    hdiutil attach "$DMG" -nobrowse -quiet -mountpoint "$MOUNT"
+    NEW=$(find "$MOUNT" -maxdepth 1 -name "*.app" -print -quit)
+    # Only ever swap in a build that's intact AND signed by our own
+    # Developer ID team — updates can install without anyone clicking.
+    if [ -n "$NEW" ] && ! { codesign --verify --deep --strict "$NEW" 2>/dev/null          && codesign -dv "$NEW" 2>&1 | grep -q "TeamIdentifier=CH6CSBA54G"; }; then
+      NEW=""
+    fi
+    if [ -n "$NEW" ]; then
+      # Copy next to it first, then trade places by renaming: whatever step
+      # fails, a complete working app is still there under the old name.
+      rm -rf "$APP.new" "$APP.old"
+      if cp -R "$NEW" "$APP.new" && mv "$APP" "$APP.old"; then
+        if mv "$APP.new" "$APP"; then
+          rm -rf "$APP.old"
+          xattr -dr com.apple.quarantine "$APP" 2>/dev/null
+        else
+          mv "$APP.old" "$APP"
+        fi
+      fi
+      rm -rf "$APP.new"
+    fi
+    hdiutil detach "$MOUNT" -quiet
+    rmdir "$MOUNT" 2>/dev/null
+    rm -f "$DMG"
+
+    """#
 }

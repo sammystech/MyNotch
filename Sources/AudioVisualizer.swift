@@ -60,7 +60,11 @@ final class AudioVisualizer {
         let should = Prefs.shared.realVisualizer && !consumers.isEmpty
         if should {
             stopWork?.cancel(); stopWork = nil
-            if !wantRunning { wantRunning = true; ctl.async { self.startTap() } }
+            if !wantRunning {
+                wantRunning = true
+                let ask = Prefs.shared.onboarded     // during setup, its own step asks
+                ctl.async { self.startTap(ask: ask) }
+            }
         } else if wantRunning, stopWork == nil {
             // Debounce: play/pause flicker or a quick island transition must not
             // tear down and rebuild the aggregate device each time.
@@ -78,7 +82,7 @@ final class AudioVisualizer {
     }
 
     /// Headless test: run regardless of consumers/prefs.
-    func forceStart() { wantRunning = true; ctl.async { self.startTap() } }
+    func forceStart() { wantRunning = true; ctl.async { self.startTap(ask: true) } }
 
     private func publish(_ bands: [Float]?) {   // main
         live = bands != nil
@@ -87,9 +91,14 @@ final class AudioVisualizer {
 
     // MARK: Tap lifecycle (ctl queue)
 
-    private func startTap() {
+    /// Creating the tap raises the System Audio Recording prompt if it hasn't
+    /// been answered; `ask: false` stays on the fake bars instead.
+    private func startTap(ask: Bool) {
         guard tap == nil else { return }
         guard #available(macOS 14.2, *) else { return }
+        // Denied = a tap that only ever delivers zeros: don't run it for nothing.
+        let access = AudioCaptureAccess.state
+        guard access != .denied, ask || access == .granted else { return }
         // A failed tap (no permission / driver trouble) isn't retried in a loop.
         guard Date().timeIntervalSince(lastFailure) > 20 else { return }
         let t = ProcessTap(onFrame: { [weak self] bands, raw in
@@ -123,16 +132,27 @@ final class AudioVisualizer {
                                               mScope: kAudioObjectPropertyScopeGlobal,
                                               mElement: kAudioObjectPropertyElementMain)
         let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-            guard let self, self.tap != nil else { return }
+            guard let self else { return }
             if #available(macOS 14.2, *) { (self.tap as? ProcessTap)?.stop() }
             self.tap = nil
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                guard let self, self.wantRunning else { return }
-                self.ctl.async { self.startTap() }
-            }
+            // Fake bars until the new tap delivers, or they'd freeze mid-height.
+            DispatchQueue.main.async { self.publish(nil) }
+            self.rebuild(tries: 3)
         }
         if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, ctl, block) == noErr {
             outputListener = block
+        }
+    }
+
+    /// A device that just connected may not be ready yet: a few tries, not a loop.
+    private func rebuild(tries: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, self.wantRunning else { return }
+            self.ctl.async {
+                self.lastFailure = .distantPast
+                self.startTap(ask: true)
+                if self.tap == nil, tries > 1 { self.rebuild(tries: tries - 1) }
+            }
         }
     }
 
@@ -247,7 +267,7 @@ private final class ProcessTap {
         aggID = AudioObjectID(kAudioObjectUnknown)
         if tapID != kAudioObjectUnknown { AudioHardwareDestroyProcessTap(tapID) }
         tapID = AudioObjectID(kAudioObjectUnknown)
-        analyzer.reset()
+        io.sync { analyzer.reset() }     // after any buffer still in flight
     }
 
     private static func defaultOutputUID() -> String? {

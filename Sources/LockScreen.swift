@@ -52,14 +52,23 @@ final class LockScreenMusic {
     static let shared = LockScreenMusic()
     private var window: NSPanel?
     private var observers: [NSObjectProtocol] = []
+    private var locked = false
+    private var shown = false
 
     func start() {
         let dnc = DistributedNotificationCenter.default()
         observers.append(dnc.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            self?.locked = true
             self?.show(onLockScreen: true)
         })
         observers.append(dnc.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
+            self?.locked = false
             self?.hide()
+        })
+        // Lid closed/opened or a monitor plugged in while locked: move there.
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            if self?.locked == true { self?.show(onLockScreen: true) }
         })
     }
 
@@ -86,7 +95,8 @@ final class LockScreenMusic {
             let art = LockArtWindow.shared.present(on: screen)
             if onLockScreen { _ = SkyLight.lift(art) }
         }
-        w.alphaValue = 0
+        shown = true
+        if !w.isVisible { w.alphaValue = 0 }
         w.orderFrontRegardless()
         if onLockScreen { _ = SkyLight.lift(w) }
         NSAnimationContext.runAnimationGroup { $0.duration = 0.35; w.animator().alphaValue = 1 }
@@ -94,9 +104,14 @@ final class LockScreenMusic {
 
     func hide() {
         LockArtWindow.shared.dismiss()
+        shown = false
         guard let w = window, w.isVisible else { return }
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.2; w.animator().alphaValue = 0 },
-                                             completionHandler: { w.orderOut(nil) })
+                                             completionHandler: { [weak self] in
+            guard let self, !self.shown else { return }      // locked again mid-fade
+            w.orderOut(nil)
+            self.window = nil      // the card's timelines stop with it
+        })
     }
 
     private func makeWindow() -> NSPanel {
@@ -140,12 +155,12 @@ struct LockScreenCard: View {
         VStack {
             if let np = controller.now {
                 card(np)
-                    .transition(.scale(scale: 0.92).combined(with: .opacity))
+                    .transition(NotchMotion.reduced ? .opacity : .scale(scale: 0.92).combined(with: .opacity))
             }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(.spring(response: 0.45, dampingFraction: 0.82), value: controller.now == nil)
+        .animation(NotchMotion.spring(0.45, 0.82), value: controller.now == nil)
     }
 
     private func card(_ np: NowPlaying) -> some View {
@@ -155,15 +170,15 @@ struct LockScreenCard: View {
                     .frame(width: 220, height: 220)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .shadow(color: .black.opacity(0.45), radius: 22, y: 12)
-                    .scaleEffect(np.isPlaying ? 1 : 0.9)
-                    .onTapGesture { controller.playPause() }
+                    .scaleEffect(np.isPlaying || NotchMotion.reduced ? 1 : 0.9)
+                    .modifier(CoverButton(playing: np.isPlaying) { controller.playPause() })
                 titles(np, centered: true)
             } else {
                 HStack(spacing: 12) {
                     art
                         .frame(width: 54, height: 54)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .onTapGesture { controller.playPause() }
+                        .modifier(CoverButton(playing: np.isPlaying) { controller.playPause() })
                     titles(np, centered: false)
                     Spacer(minLength: 0)
                 }
@@ -186,7 +201,7 @@ struct LockScreenCard: View {
                                          startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
         .shadow(color: .black.opacity(0.35), radius: 24, y: 10)
         .foregroundColor(.white)
-        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: np.isPlaying)
+        .animation(NotchMotion.spring(0.42, 0.86), value: np.isPlaying)
     }
 
     private var art: some View {
@@ -220,24 +235,39 @@ struct LockScreenCard: View {
 
     private func controls(_ np: NowPlaying) -> some View {
         HStack(spacing: 46) {
-            glyph("backward.fill", 20) { controller.previous() }
-            glyph(np.isPlaying ? "pause.fill" : "play.fill", 28) { controller.playPause() }
-            glyph("forward.fill", 20) { controller.next() }
+            glyph("backward.fill", 20, "Previous") { controller.previous() }
+            glyph(np.isPlaying ? "pause.fill" : "play.fill", 28, np.isPlaying ? "Pause" : "Play") { controller.playPause() }
+            glyph("forward.fill", 20, "Next") { controller.next() }
         }
         .frame(height: 40)
     }
 
-    private func glyph(_ symbol: String, _ size: CGFloat, _ action: @escaping () -> Void) -> some View {
+    private func glyph(_ symbol: String, _ size: CGFloat, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: .semibold))
-                .contentTransition(.symbolEffect(.replace))
+                .contentTransition(NotchMotion.reduced ? .opacity : .symbolEffect(.replace))
                 .frame(width: 44, height: 40)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle(scale: 0.82))
+        .accessibilityLabel(label)
     }
 
+}
+
+/// The cover is a play/pause button, for VoiceOver too.
+private struct CoverButton: ViewModifier {
+    let playing: Bool
+    let action: () -> Void
+    func body(content: Content) -> some View {
+        content
+            .onTapGesture(perform: action)
+            .accessibilityElement()
+            .accessibilityLabel(playing ? "Album art, pause" : "Album art, play")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
+    }
 }
 
 /// Slim iOS lock-screen scrubber with elapsed / remaining times.
@@ -258,11 +288,14 @@ private struct LockProgress: View {
                 HStack {
                     Text(mmss(pos))
                     Spacer()
-                    Text(np.duration > 0 ? "-" + mmss(max(0, np.duration - pos)) : "")
+                    Text(np.duration > 0 ? "-" + mmss(max(0, np.duration - pos)) : "LIVE")
                 }
                 .font(.system(size: 10, weight: .semibold).monospacedDigit())
                 .foregroundColor(.white.opacity(0.55))
             }
+            .accessibilityElement()
+            .accessibilityLabel("Playback position")
+            .accessibilityValue(np.duration > 0 ? "\(mmss(pos)) of \(mmss(np.duration))" : "Live")
         }
     }
     private func mmss(_ t: Double) -> String {

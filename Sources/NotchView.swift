@@ -60,6 +60,7 @@ struct NotchRootView: View {
     @StateObject private var turntable = Turntable()
     @ObservedObject private var shelf = ShelfController.shared
     @ObservedObject private var theme = Theme.shared
+    @ObservedObject private var prefs = Prefs.shared      // tabs switched on or off
     @Namespace private var tabNS
 
     private static let shoulder: CGFloat = 12
@@ -74,16 +75,17 @@ struct NotchRootView: View {
         .onChange(of: state.expanded) { _, expanded in
             if expanded && state.selected == .mirror { camera.start() }
             if !expanded { camera.stop() }
+            if expanded && state.selected == .calendar { calendar.open() }
             syncTurntable()
         }
         .onChange(of: state.selected) { _, kind in
             if kind == .mirror && state.expanded { camera.start() } else { camera.stop() }
-            if kind == .calendar { calendar.reloadIfAllowed() }
+            if kind == .calendar && state.expanded { calendar.open() }
             syncTurntable()
         }
         .onReceive(music.$now.map { $0?.isPlaying ?? false }.removeDuplicates()) { _ in syncTurntable() }
         .onAppear {
-            calendar.requestAndLoad()
+            calendar.reloadIfAllowed()   // never prompts; opening the tab does
             camera.prepare()        // pre-configure so the Mirror opens faster
             music.scratch.warm()    // pre-synthesize the jog whir off-thread
             music.onAbortJog = { [turntable] in turntable.endJog() }
@@ -160,17 +162,20 @@ struct NotchRootView: View {
                 radius: expanded ? 26 : 0, x: 0, y: expanded ? 16 : 0)
     }
 
+    /// Tabs and footer sit on the Mirror's dark scrims, so there they use
+    /// light ink even in the Light look.
+    private var chromeScheme: ColorScheme { state.selected == .mirror ? .dark : theme.scheme }
+
     private var expandedPanel: some View {
         VStack(spacing: 8) {
             // Tabs flank the hardware notch: mirror + music on the left,
             // shelf + calendar on the right, the notch sitting in the gap.
             HStack(spacing: 4) {
-                sideTab(.mirror)
-                sideTab(.music)
+                ForEach([WidgetKind.mirror, .music].filter(\.isOn)) { sideTab($0) }
                 Spacer(minLength: state.notchSize.width - 16)
-                sideTab(.shelf)
-                sideTab(.calendar)
+                ForEach([WidgetKind.shelf, .calendar].filter(\.isOn)) { sideTab($0) }
             }
+            .environment(\.colorScheme, chromeScheme)
             .padding(.horizontal, 2)
             .frame(height: state.notchSize.height)
             // Always above the panel content, so nothing a widget draws (or
@@ -194,6 +199,7 @@ struct NotchRootView: View {
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
 
             footer
+                .environment(\.colorScheme, chromeScheme)
                 .zIndex(2)
         }
         .padding(.horizontal, 12)
@@ -235,7 +241,7 @@ struct NotchRootView: View {
             }
             HStack {
                 let on = state.selected == .settings
-                Button { select(on ? .mirror : .settings) } label: {
+                Button { select(on ? .firstOn : .settings) } label: {
                     Image(systemName: "gearshape.fill")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundColor(.ink.opacity(on ? 0.95 : 0.34))
@@ -245,6 +251,7 @@ struct NotchRootView: View {
                 }
                 .buttonStyle(PressStyle())
                 .help("Settings")
+                .accessibilityLabel("Settings")
                 Spacer()
                 FocusBadge()
             }
@@ -273,6 +280,8 @@ struct NotchRootView: View {
         }
         .buttonStyle(PressStyle(scale: 0.88))
         .help(kind.title)
+        .accessibilityLabel(kind.title)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
@@ -302,5 +311,9 @@ private struct Grabber: View {
             )
             .onChange(of: pressing) { was, down in if was && !down { Haptics.confirm() } }
             .help(extended ? "Show less" : "Show more")
+            .accessibilityElement()
+            .accessibilityLabel(extended ? "Show less" : "Show more")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onToggle() }
     }
 }

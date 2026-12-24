@@ -24,6 +24,15 @@ final class CalendarController: ObservableObject {
         load()
     }
 
+    /// The Calendar tab came up: this is when macOS may ask for access.
+    func open() {
+        switch EKEventStore.authorizationStatus(for: .event) {
+        case .fullAccess:    load()
+        case .notDetermined: requestAndLoad()
+        default:             denied = true; status = "Calendar access is off"
+        }
+    }
+
     func requestAndLoad() {
         store.requestFullAccessToEvents { [weak self] granted, _ in
             DispatchQueue.main.async {
@@ -108,6 +117,8 @@ struct CalendarPanel: View {
                     .onTapGesture { withAnimation(NotchMotion.tab) { showWeather = true } }
                     .onAppear { Weather.shared.sync() }
                     .help("Show weather")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint("Shows the full weather page")
             }
             Spacer(minLength: 6)
             weekStrip(now)
@@ -139,12 +150,13 @@ struct CalendarPanel: View {
     @ViewBuilder private var agenda: some View {
         if controller.events.isEmpty {
             VStack(spacing: 9) {
-                Image(systemName: controller.denied ? "calendar.badge.exclamationmark" : "checkmark.circle")
+                Image(systemName: controller.denied ? "calendar.badge.exclamationmark"
+                      : controller.status == "Loading…" ? "calendar" : "checkmark.circle")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundColor(.ink.opacity(0.6))
                     .frame(width: 38, height: 38)
                     .darkGlass(Circle(), intensity: 0.7)
-                Text(controller.denied ? "Calendar access is off" : "No events today")
+                Text(controller.denied ? "Calendar access is off" : controller.status)
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundColor(.ink.opacity(0.7))
                 if controller.denied {
@@ -153,7 +165,7 @@ struct CalendarPanel: View {
                             NSWorkspace.shared.open(u)
                         }
                     }
-                } else {
+                } else if controller.status != "Loading…" {
                     Text("Enjoy the free time")
                         .font(.system(size: 10))
                         .foregroundColor(.ink.opacity(0.35))
@@ -176,17 +188,27 @@ struct CalendarPanel: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(PressStyle())
+                    .help("Refresh")
+                    .accessibilityLabel("Refresh")
                 }
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 5) {
-                        // id: \.self (EKEvent is a class, so this is identity).
-                        // eventIdentifier can be nil AND duplicates across
-                        // same-day recurrences, which made SwiftUI drop rows.
-                        ForEach(controller.events, id: \.self) { ev in
-                            EventRow(event: ev)
+                ScrollViewReader { scroll in
+                    ScrollView(showsIndicators: false) {
+                        // Every minute, so NOW, Join and the faded past keep up.
+                        TimelineView(.everyMinute) { _ in
+                            VStack(spacing: 5) {
+                                // id: \.self (EKEvent is a class, so this is identity).
+                                // eventIdentifier can be nil AND duplicates across
+                                // same-day recurrences, which made SwiftUI drop rows.
+                                ForEach(controller.events, id: \.self) { ev in
+                                    EventRow(event: ev).id(ev)
+                                }
+                            }
+                            .padding(.bottom, 4)
                         }
                     }
-                    .padding(.bottom, 4)
+                    // Start at what's on now or next, not at this morning.
+                    .onAppear { scrollToNext(scroll) }
+                    .onChange(of: controller.events) { _, _ in scrollToNext(scroll) }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -194,8 +216,46 @@ struct CalendarPanel: View {
     }
 }
 
+extension CalendarPanel {
+    private func scrollToNext(_ scroll: ScrollViewProxy) {
+        guard let next = controller.events.first(where: { !$0.isAllDay && ($0.endDate as Date?).map { $0 > Date() } ?? false })
+        else { return }
+        scroll.scrollTo(next, anchor: .top)
+    }
+}
+
+/// Finds the video-call link in an event: its URL, then location, then notes.
+enum MeetingLink {
+    private static let hosts = ["zoom.us", "zoomgov.com", "meet.google.com", "teams.microsoft.com", "teams.live.com",
+                                "webex.com", "facetime.apple.com", "whereby.com", "meet.jit.si"]
+
+    static func find(url: URL?, location: String?, notes: String?) -> URL? {
+        if let url, isCall(url) { return url }
+        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        for text in [location, notes].compactMap({ $0 }) {
+            let all = NSRange(text.startIndex..., in: text)
+            for m in detector?.matches(in: text, range: all) ?? [] {
+                if let u = m.url, isCall(u) { return u }
+            }
+        }
+        return nil
+    }
+
+    /// Exact host or a subdomain of it, over https — not merely "contains".
+    private static func isCall(_ u: URL) -> Bool {
+        guard u.scheme == "https", let h = u.host?.lowercased(), u.path.count > 1 else { return false }
+        return hosts.contains { h == $0 || h.hasSuffix("." + $0) }
+    }
+}
+
 private struct EventRow: View {
     let event: EKEvent
+
+    /// Click: show it in Calendar.
+    private func openInCalendar() {
+        let id = event.calendarItemIdentifier.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+        if let u = URL(string: "ical://ekevent/\(id)?method=show&options=more") { NSWorkspace.shared.open(u) }
+    }
 
     var body: some View {
         let now = Date()
@@ -204,6 +264,9 @@ private struct EventRow: View {
         let isPast = !event.isAllDay && (end.map { $0 <= now } ?? false)
         // `calendar` is another EventKit IUO that can be nil.
         let color = Color(event.calendar?.cgColor ?? CGColor(gray: 0.6, alpha: 1))
+        // Join shows from 15 minutes before the start until the end.
+        let soon = !event.isAllDay && !isPast && (start.map { $0.timeIntervalSince(now) < 15 * 60 } ?? false)
+        let call = soon ? MeetingLink.find(url: event.url, location: event.location, notes: event.notes) : nil
 
         return HStack(spacing: 8) {
             Capsule().fill(color).frame(width: 3)
@@ -225,6 +288,10 @@ private struct EventRow: View {
                 }
             }
             Spacer(minLength: 0)
+            if let call {
+                GlassPillButton(title: "Join", symbol: "video.fill", prominent: true) { NSWorkspace.shared.open(call) }
+                    .accessibilityLabel("Join \(event.title ?? "call")")
+            }
         }
         .padding(.vertical, 5).padding(.leading, 5).padding(.trailing, 8)
         .background(
@@ -232,6 +299,11 @@ private struct EventRow: View {
                 .fill(color.opacity(isNow ? 0.2 : 0.1))
         )
         .opacity(isPast ? 0.45 : 1)
+        .contentShape(Rectangle())
+        .onTapGesture { Haptics.confirm(); openInCalendar() }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "Show in Calendar") { openInCalendar() }
+        .help("Show in Calendar")
     }
 
     private var timeText: String {

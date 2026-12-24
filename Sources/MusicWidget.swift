@@ -32,6 +32,7 @@ struct NowPlaying: Equatable {
     var duration: Double = 0
     var elapsed: Double = 0
     var playing = false
+    var rate: Double = 1       // playback speed, always > 0
     var sampledAt = Date.distantPast
 
     var isPlaying: Bool { playing }
@@ -39,7 +40,7 @@ struct NowPlaying: Equatable {
 
     func position(at now: Date) -> Double {
         guard playing else { return elapsed }
-        let p = elapsed + now.timeIntervalSince(sampledAt)
+        let p = elapsed + now.timeIntervalSince(sampledAt) * rate
         return duration > 0 ? min(p, duration) : p
     }
 }
@@ -87,6 +88,8 @@ final class Turntable: NSObject, ObservableObject {
 
     private func ensureRunning() {
         guard timer == nil, !cruising else { return }
+        // Reduce Motion: the record only turns under the user's own hand.
+        if NotchMotion.reduced { velocity = 0; return }
         last = Date()
         // Driven by the display's own refresh (120Hz on ProMotion), not a
         // fixed 60Hz timer. .common mode so it keeps running while the mouse
@@ -189,6 +192,14 @@ final class MusicController: ObservableObject {
     // track; from then on it is authoritative and the AppleScript poll idles.
     private let stream = NowPlayingStream()
     private(set) var systemSource = false
+    /// Has the stream ever delivered a track on this macOS version? Then its
+    /// "nothing playing" can be believed too, without scripting the players
+    /// (which polls forever and raises the Automation prompt).
+    private var streamProven: Bool {
+        get { UserDefaults.standard.string(forKey: "nowPlayingProvenOS") == Self.osVersion }
+        set { UserDefaults.standard.set(newValue ? Self.osVersion : nil, forKey: "nowPlayingProvenOS") }
+    }
+    private static let osVersion = ProcessInfo.processInfo.operatingSystemVersionString
 
     init() {
         trackRunningPlayers()
@@ -254,10 +265,11 @@ final class MusicController: ObservableObject {
     private func applyStream(_ st: NowPlayingStream.State) {
         guard !fake else { return }
         if st.empty || st.title.isEmpty {
-            if systemSource { clear() }       // before it's proven, AppleScript decides
+            // Before it's proven, AppleScript decides.
+            if systemSource || streamProven { systemSource = true; clear() }
             return
         }
-        systemSource = true
+        if !systemSource { systemSource = true; streamProven = true }
         var np = NowPlaying()
         np.app = st.appName.isEmpty ? st.bundleID : st.appName
         np.bundleID = st.bundleID
@@ -266,17 +278,18 @@ final class MusicController: ObservableObject {
         np.album = st.album
         np.duration = st.duration
         np.playing = st.playing
+        np.rate = st.rate
         // MediaRemote reports elapsed as of `timestamp`; bring it to now so
         // `position(at:)` extrapolates from a fresh sample.
         let since = max(0, Date().timeIntervalSince(st.timestamp))
-        np.elapsed = st.playing ? st.elapsed + since : st.elapsed
+        np.elapsed = st.playing ? st.elapsed + since * st.rate : st.elapsed
         if np.duration > 0 { np.elapsed = min(np.elapsed, np.duration) }
         np.sampledAt = Date()
 
         let changed = now?.trackKey != np.trackKey
         if changed { artworkKey = np.trackKey; artwork = nil }
         if st.artworkChanged { setStreamArtwork(st.artworkData, key: np.trackKey) }
-        if changed && !st.artworkChanged {
+        if changed && st.artworkData == nil {
             // Covers often trail the title by a moment; if none shows up,
             // use the player-specific lookups (Music/Spotify only, so a
             // YouTube video never gets a random album cover).
@@ -287,7 +300,7 @@ final class MusicController: ObservableObject {
                 self.fetchArtwork(for: snapshot)
             }
         }
-        if let cur = now, !changed, cur.playing == np.playing,
+        if let cur = now, !changed, cur.playing == np.playing, cur.rate == np.rate,
            abs(cur.duration - np.duration) < 0.5,
            abs(cur.position(at: np.sampledAt) - np.elapsed) < 1.0 {
             updateIsland(playing: np.playing)
@@ -346,6 +359,7 @@ final class MusicController: ObservableObject {
     private(set) var jogging = false
     private var jogStartPos: Double = 0
     private var jogTargetPos: Double?
+    private var jogKey: String?                 // the track that was grabbed
     private var wasPlayingBeforeJog = false
     let secondsPerRevolution = 25.0
     let scratch = ScratchAudio()
@@ -355,6 +369,7 @@ final class MusicController: ObservableObject {
         wasPlayingBeforeJog = now?.playing ?? false
         jogStartPos = now?.position(at: Date()) ?? 0
         jogTargetPos = nil
+        jogKey = now?.trackKey
         NotchState.shared.interacting = true
         if wasPlayingBeforeJog { command("pause") }   // clean scrub, no stutter
     }
@@ -363,6 +378,7 @@ final class MusicController: ObservableObject {
     func jog(totalDegrees deg: Double, speed: Double) {
         guard jogging, let np = now else { return }
         if Prefs.shared.scratchSound { scratch.update(speed: speed) }
+        guard np.trackKey == jogKey else { scrubbing = nil; return }   // song changed under the hand
         var target = jogStartPos + (deg / 360.0) * secondsPerRevolution
         if np.duration > 0 {
             target = min(np.duration, max(0, target))
@@ -385,8 +401,9 @@ final class MusicController: ObservableObject {
         guard let app = now?.app else { return }
 
         // Micro-drag (an accidental wiggle while clicking): don't seek at all,
-        // just make sure playback is back where it was.
-        if abs(deg) < 4 {
+        // just make sure playback is back where it was. Same if the song
+        // changed meanwhile: the position belonged to the old one.
+        if abs(deg) < 4 || now?.trackKey != jogKey {
             if resume { resumePlayback(app) }
             return
         }
@@ -416,6 +433,7 @@ final class MusicController: ObservableObject {
 
     func abortInteraction() {
         scrubbing = nil
+        scrubKey = nil
         guard jogging else { return }
         onAbortJog?()
         jogging = false
@@ -442,6 +460,31 @@ final class MusicController: ObservableObject {
         if playing { updateIsland(playing: true) }
     }
 
+    // Dragging the bar. A song that ends mid-drag must not have the old
+    // position applied to the next one, so remember which track was grabbed.
+    private var scrubKey: String?
+
+    func scrub(to frac: Double) {
+        if scrubKey == nil { scrubKey = now?.trackKey }
+        NotchState.shared.interacting = true
+        scrubbing = frac
+    }
+
+    func endScrub(at frac: Double) {
+        if let np = now, np.duration > 0, scrubKey == nil || scrubKey == np.trackKey {
+            seek(to: frac * np.duration)
+        }
+        scrubKey = nil
+        scrubbing = nil
+        NotchState.shared.interacting = false
+    }
+
+    /// VoiceOver's adjust action on the scrubber.
+    func skip(by seconds: Double) {
+        guard let np = now, np.duration > 0 else { return }
+        seek(to: min(np.duration, np.position(at: Date()) + seconds))
+    }
+
     // Scrub: jump playback to a time (seconds). Music & Spotify both accept
     // `set player position to <seconds>`.
     func seek(to seconds: Double) {
@@ -458,7 +501,8 @@ final class MusicController: ObservableObject {
         // Never let polls stack up. Without this the 1.5s timer keeps firing
         // while a slow Apple Event is still outstanding, and every queued poll
         // delays the user's own play/pause/seek behind it.
-        guard !pollInFlight, !fake, !systemSource else { return }
+        // Not during first-run setup either: its own step asks for Automation.
+        guard !pollInFlight, !fake, !systemSource, Prefs.shared.onboarded else { return }
         guard let player = runningPlayer() else { clear(); return }
         let sep = "\u{001F}"      // unit separator — won't appear in metadata
         let src = """
@@ -554,10 +598,16 @@ final class MusicController: ObservableObject {
         }
     }
 
+    /// "Music in the Notch" was switched: apply it now, not at the next track.
+    func syncIsland() {
+        pauseHideWork?.cancel(); pauseHideWork = nil
+        setIsland(now?.playing ?? false)
+    }
+
     private func setIsland(_ active: Bool) {
         let active = active && Prefs.shared.musicIsland
         guard NotchState.shared.musicActive != active else { return }
-        withAnimation(.spring(response: 0.36, dampingFraction: 0.8)) {
+        withAnimation(NotchMotion.spring(0.36, 0.8)) {
             NotchState.shared.musicActive = active
         }
     }
@@ -574,7 +624,8 @@ final class MusicController: ObservableObject {
         let key = np.trackKey
         artworkKey = key
         artwork = nil
-        if np.app == "Music" {
+        let canScript = Prefs.shared.onboarded      // see poll()
+        if canScript, np.app == "Music" {
             Self.runScriptAsync("tell application \"Music\" to get raw data of artwork 1 of current track") { [weak self] desc in
                 guard let self else { return }
                 let bytes = desc?.data.count ?? -1
@@ -582,12 +633,12 @@ final class MusicController: ObservableObject {
                 if let data = desc?.data { img = Self.decodeArtwork(data) }
                 Self.mlog("rawdata bytes=\(bytes) image=\(img != nil)")
                 if let img {
-                    DispatchQueue.main.async { if self.artworkKey == key { self.artwork = img } }
+                    DispatchQueue.main.async { self.setFallbackArtwork(img, key: key) }
                 } else {
                     self.fetchITunesArtwork(np, key: key)
                 }
             }
-        } else if np.app == "Spotify" {
+        } else if canScript, np.app == "Spotify" {
             Self.runScriptAsync("tell application \"Spotify\" to get artwork url of current track") { [weak self] desc in
                 guard let self else { return }
                 guard let urlStr = desc?.stringValue, let u = URL(string: urlStr) else {
@@ -611,10 +662,15 @@ final class MusicController: ObservableObject {
         URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
             guard let self, let data, let img = Self.decodeArtwork(data) else { done?(false); return }
             DispatchQueue.main.async {
-                if self.artworkKey == key { self.artwork = img }
+                self.setFallbackArtwork(img, key: key)
             }
             done?(true)
         }.resume()
+    }
+
+    /// A looked-up cover never replaces the real one if that arrived meanwhile.
+    private func setFallbackArtwork(_ img: NSImage, key: String) {
+        if artworkKey == key, artwork == nil { artwork = img }
     }
 
     /// Decode + downscale cover art OFF the main thread. Apple Music hands
@@ -959,7 +1015,7 @@ struct MusicIslandContent: View {
                         .transition(.opacity)
                 }
             }
-            .scaleEffect(playing ? 1 : 0.9)
+            .scaleEffect(playing || NotchMotion.reduced ? 1 : 0.9)
             .animation(NotchMotion.nudge, value: playing)
             .padding(.leading, 7)
             Spacer(minLength: notchGap)
@@ -1084,8 +1140,8 @@ struct AlbumArtView: View {
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.1), lineWidth: 0.6))
             .shadow(color: accent.opacity(playing ? 0.35 : 0.15), radius: playing ? 18 : 8, y: playing ? 8 : 3)
-            .scaleEffect(playing ? 1 : 0.86)
-            .animation(.spring(response: 0.5, dampingFraction: 0.72), value: playing)
+            .scaleEffect(playing || NotchMotion.reduced ? 1 : 0.86)
+            .animation(NotchMotion.spring(0.5, 0.72), value: playing)
             .animation(.easeInOut(duration: 0.3), value: image)
             .frame(width: 124, height: 124)
     }
@@ -1296,6 +1352,7 @@ struct MusicPanel: View {
     }
 
     // iOS-style scrubber: a slim bar that swells while you hold it. No knob.
+    // No duration (radio, live streams): "LIVE", and nothing to drag.
     private func progress(_ np: NowPlaying) -> some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
             let livePos = np.position(at: ctx.date)
@@ -1319,26 +1376,33 @@ struct MusicPanel: View {
                     .gesture(
                         DragGesture(minimumDistance: 0)
                             .onChanged { v in
-                                NotchState.shared.interacting = true
-                                controller.scrubbing = min(1, max(0, Double(v.location.x / w)))
+                                controller.scrub(to: min(1, max(0, Double(v.location.x / w))))
                             }
                             .onEnded { v in
-                                let f = min(1, max(0, Double(v.location.x / w)))
-                                if np.duration > 0 { controller.seek(to: f * np.duration) }
+                                controller.endScrub(at: min(1, max(0, Double(v.location.x / w))))
                                 Haptics.confirm()
-                                controller.scrubbing = nil
-                                NotchState.shared.interacting = false
                             }
                     )
+                    .allowsHitTesting(np.duration > 0)
                 }
                 .frame(height: 14)
                 HStack {
-                    Text(np.duration > 0 ? Self.mmss(shownPos) : "")
+                    Text(np.duration > 0 ? Self.mmss(shownPos) : "LIVE")
                     Spacer()
                     Text(np.duration > 0 ? "-" + Self.mmss(max(0, np.duration - shownPos)) : "")
                 }
                 .font(.system(size: 9, weight: .semibold).monospacedDigit())
                 .foregroundColor(.ink.opacity(active ? 0.8 : 0.42))
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Playback position")
+            .accessibilityValue(np.duration > 0 ? "\(Self.mmss(shownPos)) of \(Self.mmss(np.duration))" : "Live")
+            .accessibilityAdjustableAction { dir in
+                switch dir {
+                case .increment: controller.skip(by: 10)
+                case .decrement: controller.skip(by: -10)
+                @unknown default: break
+                }
             }
         }
         .frame(height: 28)
@@ -1347,23 +1411,24 @@ struct MusicPanel: View {
     // Apple Music-style transport: bare white glyphs, play the biggest.
     private func controls(_ np: NowPlaying) -> some View {
         HStack(spacing: 30) {
-            ctrl("backward.fill", size: 16) { controller.previous() }
-            ctrl(np.isPlaying ? "pause.fill" : "play.fill", size: 24) { controller.playPause() }
-            ctrl("forward.fill", size: 16) { controller.next() }
+            ctrl("backward.fill", "Previous", size: 16) { controller.previous() }
+            ctrl(np.isPlaying ? "pause.fill" : "play.fill", np.isPlaying ? "Pause" : "Play", size: 24) { controller.playPause() }
+            ctrl("forward.fill", "Next", size: 16) { controller.next() }
         }
         .frame(maxWidth: .infinity, alignment: .center)
     }
 
-    private func ctrl(_ symbol: String, size: CGFloat, action: @escaping () -> Void) -> some View {
+    private func ctrl(_ symbol: String, _ label: String, size: CGFloat, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: .semibold))
-                .contentTransition(.symbolEffect(.replace))
+                .contentTransition(NotchMotion.reduced ? .opacity : .symbolEffect(.replace))
                 .foregroundColor(.ink)
                 .frame(width: 38, height: 34)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle(scale: 0.8))
+        .accessibilityLabel(label)
     }
 
     private static func mmss(_ t: Double) -> String {

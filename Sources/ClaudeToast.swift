@@ -1,16 +1,15 @@
 import AppKit
+import Combine
 import SwiftUI
 
 // MARK: - Notch toasts (e.g. "Claude Code — conversation finished")
 //
-// Anything on the Mac can pop a message out of the notch by opening
-//   mynotch://notify?title=…&subtitle=…&icon=claude&sound=Ping[&open=<bundle id>]
-// icon is "claude" (drawn burst), "app:<bundle id or /path/to/App.app>" (that
-// app's real icon, e.g. app:/Applications/Codex.app), or any SF Symbol name.
-// open is a bundle id or an app path. (Codex and ChatGPT share one bundle id,
-// com.openai.codex, so Codex is addressed by its path.)
-// (`open -g` keeps whatever you're doing in front). The Claude Code Stop hook
-// at ~/.claude/hooks/notch-done.sh uses this when a conversation finishes.
+// The Claude Code and Codex hooks (see HookInstaller) pop a message out of the
+// notch by opening
+//   mynotch://notify?title=…&subtitle=…&source=claude|codex[&sound=Ping]
+// (`open -g` keeps whatever you're doing in front). Any web page can open that
+// link too, so a URL never picks an icon or an app: claude and codex have
+// fixed ones, and any other source gets a plain bell that opens nothing.
 
 struct ToastState: Equatable {
     var title: String
@@ -33,6 +32,82 @@ struct BatteryPart: Equatable {
     let percent: Int
 }
 
+/// One pop-up, with everything needed to show it now or later.
+struct ToastRequest {
+    var toast: ToastState
+    var sound: String?
+    var hold: TimeInterval
+    var key: String?            // a newer pop-up with the same key replaces this one
+    var at = Date()
+}
+
+/// Pop-ups waiting for their turn: one shows at a time.
+struct ToastQueue {
+    static let limit = 8
+    static let maxWait: TimeInterval = 120      // later than this it's old news
+    private(set) var items: [ToastRequest] = []
+    var count: Int { items.count }
+
+    mutating func add(_ r: ToastRequest) {
+        if let k = r.key, let i = items.firstIndex(where: { $0.key == k }) { items[i] = r; return }
+        items.append(r)
+        if items.count > Self.limit { items.removeFirst() }
+    }
+
+    /// An interrupted pop-up goes back to the front, unless a newer one with its key is waiting.
+    mutating func putBack(_ r: ToastRequest) {
+        if let k = r.key, items.contains(where: { $0.key == k }) { return }
+        items.insert(r, at: 0)
+        if items.count > Self.limit { items.removeLast() }
+    }
+
+    mutating func next(now: Date = Date()) -> ToastRequest? {
+        while !items.isEmpty {
+            let r = items.removeFirst()
+            if now.timeIntervalSince(r.at) <= Self.maxWait { return r }
+        }
+        return nil
+    }
+
+    /// With several waiting each gets about 2 s. Long ones (a pairing code to
+    /// type, a transfer in progress) keep their time.
+    static func hold(_ normal: TimeInterval, waiting: Int) -> TimeInterval {
+        waiting >= 3 && normal <= 10 ? min(normal, 2) : normal
+    }
+}
+
+/// What a mynotch://notify URL may say. Everything else in it is ignored.
+struct ToastLink: Equatable {
+    enum Source { case claude, codex, other }
+    var source: Source
+    var title: String
+    var subtitle: String
+    var sound: String?
+
+    init?(_ url: URL) {
+        guard url.scheme?.lowercased() == "mynotch", url.host?.lowercased() == "notify" else { return nil }
+        let q = Dictionary(
+            (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [])
+                .map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { _, last in last })
+        switch q["source"] {
+        case "claude": source = .claude
+        case "codex":  source = .codex
+        default:       source = .other
+        }
+        title = Self.clean(q["title"])
+        if title.isEmpty { title = source == .claude ? "Claude Code" : source == .codex ? "Codex" : "Notification" }
+        subtitle = Self.clean(q["subtitle"])
+        // A system sound's name ("Ping"), never a path; empty = silent.
+        let s = q["sound"] ?? "Ping"
+        sound = !s.isEmpty && s.count <= 20 && s.allSatisfy({ $0.isASCII && $0.isLetter }) ? s : nil
+    }
+
+    /// One line, at most 120 characters.
+    private static func clean(_ s: String?) -> String {
+        String((s ?? "").components(separatedBy: .controlCharacters.union(.newlines)).joined(separator: " ").prefix(120))
+    }
+}
+
 final class Toasts {
     static let shared = Toasts()
     private var hideWork: DispatchWorkItem?
@@ -40,50 +115,140 @@ final class Toasts {
     private let holdTime: TimeInterval = 3.2
     private let tallHoldTime: TimeInterval = 3.8   // notifications: a beat longer to read the message
 
+    private var queue = ToastQueue()
+    private var current: ToastRequest?
+    private var gap = false                // the short pause between two pop-ups
+    private var shown: TimeInterval = 0    // how long the current one has been visible…
+    private var since: Date?               // …up to here; nil = clock paused
+    private var hudSub: AnyCancellable?
+
+    private init() {
+        // The volume/brightness pill covers a pop-up: stop its clock meanwhile.
+        hudSub = NotchState.shared.$hud.map { $0 != nil }.removeDuplicates().sink { [weak self] covered in
+            guard let self, let c = self.current, !c.toast.card else { return }
+            if covered { self.pauseClock() } else { self.runClock() }
+        }
+    }
+
+    private var lastOther = Date.distantPast
+
     /// Handle mynotch://notify?… — returns true if the URL was ours.
     @discardableResult
     func handle(_ url: URL) -> Bool {
-        guard url.scheme == "mynotch", url.host == "notify" else { return false }
-        let q = Dictionary(
-            (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [])
-                .map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { _, last in last })
-        // Per-source switches in Settings (source=claude / source=codex).
-        switch q["source"] {
-        case "claude": if !Prefs.shared.claudePopups { return true }
-        case "codex":  if !Prefs.shared.codexPopups { return true }
-        default: break
+        guard let link = ToastLink(url) else { return false }
+        switch link.source {
+        case .claude:
+            guard Prefs.shared.claudePopups else { return true }
+            show(title: link.title, subtitle: link.subtitle, icon: "claude", sound: link.sound,
+                 opensOnClick: true, key: "claude|" + link.title)
+        case .codex:
+            guard Prefs.shared.codexPopups else { return true }
+            // By path: Codex and ChatGPT share the bundle id com.openai.codex.
+            let path = "/Applications/Codex.app"
+            let app = FileManager.default.fileExists(atPath: path) ? path : "com.openai.codex"
+            show(title: link.title, subtitle: link.subtitle, icon: "app:" + app, sound: link.sound,
+                 opensOnClick: true, key: "codex|" + link.title)
+        case .other:
+            guard Date().timeIntervalSince(lastOther) >= 2 else { return true }
+            lastOther = Date()
+            show(title: link.title, subtitle: link.subtitle, icon: "device:bell.fill", sound: link.sound,
+                 badge: nil, key: "link")
         }
-        show(title: q["title"] ?? "Claude Code",
-             subtitle: q["subtitle"] ?? "",
-             icon: q["icon"] ?? "claude",
-             sound: q["sound"] ?? "Ping",
-             open: q["open"],
-             badge: q["badge"] ?? "check",
-             opensOnClick: q["source"] == "claude" || q["source"] == "codex" || q["icon"] == "claude")
         return true
     }
 
     static let dbg = ProcessInfo.processInfo.environment["MYNOTCH_TOASTLOG"] == "1"
 
+    /// Shows a pop-up, or lines it up behind the one that's out. One with the
+    /// same `key` (showing or waiting) is replaced instead.
     func show(title: String, subtitle: String, icon: String = "claude",
               sound: String? = "Ping", open: String? = nil, badge: String? = "check",
-              tall: Bool = false, opensOnClick: Bool = false, hold: TimeInterval? = nil) {
+              tall: Bool = false, opensOnClick: Bool = false, hold: TimeInterval? = nil, key: String? = nil) {
         if Self.dbg { FileHandle.standardError.write("TOASTSHOW\n".data(using: .utf8)!) }
-        let s = NotchState.shared
+        guard !Prefs.shared.notchHidden else { return }
         // Default click target: Claude for the Claude icon, the app itself for app: icons.
         let target = open ?? (icon == "claude" ? "com.anthropic.claudefordesktop"
                               : icon.hasPrefix("app:") ? String(icon.dropFirst(4)) : nil)
-        withAnimation(.spring(response: 0.5, dampingFraction: 0.66)) {   // a lively pop out of the notch
-            s.toast = ToastState(title: title, subtitle: subtitle, icon: icon, openBundle: target,
-                                 badge: badge, tall: tall, opensOnClick: opensOnClick)
+        let toast = ToastState(title: title, subtitle: subtitle, icon: icon, openBundle: target,
+                               badge: badge, tall: tall, opensOnClick: opensOnClick)
+        let r = ToastRequest(toast: toast, sound: sound, hold: hold ?? (tall ? tallHoldTime : holdTime),
+                             key: key ?? Self.portalKey(title, icon))
+        if let c = current {
+            if let k = r.key, k == c.key { present(r) } else { queue.add(r); waitingChanged() }
+        } else if gap {
+            queue.add(r)
+        } else {
+            present(r)
         }
-        if let sound, !sound.isEmpty, let snd = NSSound(named: NSSound.Name(sound)) {
+    }
+
+    /// Portal's status pop-ups follow each other ("Sending to…" → "Sent to…",
+    /// "Pair…" → "Paired") and stay out for up to 30 s, so the next one must replace the last.
+    private static func portalKey(_ title: String, _ icon: String) -> String? {
+        guard icon == "iphone" || icon == "exclamationmark.triangle" else { return nil }
+        if ["Sending to ", "Sent to ", "Couldn't send to "].contains(where: title.hasPrefix) { return "portal-send" }
+        if title.hasPrefix("Pair ") || title == "Paired" { return "portal-pair" }
+        return nil
+    }
+
+    /// Nothing showing and nothing waiting (notifications go after our own pop-ups).
+    var idle: Bool { current == nil && !gap && queue.count == 0 }
+
+    private func present(_ r: ToastRequest) {
+        current = r
+        withAnimation(NotchMotion.spring(0.5, 0.66)) {   // a lively pop out of the notch
+            NotchState.shared.toast = r.toast
+        }
+        if let sound = r.sound, !sound.isEmpty, let snd = NSSound(named: NSSound.Name(sound)) {
             snd.stop(); snd.play()
         }
+        shown = 0; since = nil
         hideWork?.cancel()
+        if NotchState.shared.hud == nil { runClock() }
+    }
+
+    // MARK: The clock
+
+    private func runClock() {
+        guard let c = current else { return }
+        hideWork?.cancel()
+        since = Date()
+        let total = ToastQueue.hold(c.hold, waiting: queue.count + NotificationMirror.shared.waiting)
         let w = DispatchWorkItem { self.dismiss() }
         hideWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + (hold ?? (tall ? tallHoldTime : holdTime)), execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.2, total - shown), execute: w)
+    }
+
+    private func pauseClock() {
+        guard let s = since else { return }
+        shown += Date().timeIntervalSince(s)
+        since = nil
+        hideWork?.cancel()
+    }
+
+    /// More came in: the one that's out may have to go sooner.
+    func waitingChanged() {
+        guard since != nil else { return }
+        pauseClock(); runClock()
+    }
+
+    private func close(_ animation: Animation) {
+        hideWork?.cancel(); hideWork = nil
+        coverTimer?.invalidate(); coverTimer = nil
+        since = nil; current = nil
+        withAnimation(animation) { NotchState.shared.toast = nil }
+        guard !gap else { return }
+        gap = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            self.gap = false
+            self.showNext()
+        }
+    }
+
+    private func showNext() {
+        guard current == nil else { return }
+        if Prefs.shared.notchHidden { queue = ToastQueue(); return }
+        if let r = queue.next() { present(r) } else { NotificationMirror.shared.pump() }
     }
 
     // MARK: Headphones card
@@ -96,16 +261,25 @@ final class Toasts {
     private var coverTimer: Timer?
 
     func showDeviceCard(name: String, symbol: String) {
+        guard !Prefs.shared.notchHidden else { return }     // hidden island: macOS's own banner stays
         // The Bluetooth connect and the audio-output switch both call this.
         if let last = lastCard, last.name == name, Date().timeIntervalSince(last.at) < 8 { return }
         lastCard = (name, Date())
         let parts = DeviceBattery.parts(forAudioDevice: name)
         let id = UUID()
-        withAnimation(.spring(response: 0.5, dampingFraction: 0.72)) {
-            NotchState.shared.toast = ToastState(title: name, subtitle: DeviceBattery.summary(parts, connected: true),
-                                                 icon: "device:" + symbol, badge: nil, card: true,
-                                                 battery: parts, volume: Self.outputVolume(for: name), id: id)
+        // The card can't wait (it covers macOS's banner), so whatever is out
+        // goes back in line, without its sound.
+        if var c = current, !c.toast.card {
+            pauseClock()
+            c.hold -= shown
+            if c.hold > 0.8 { c.hold = max(2, c.hold); c.sound = nil; queue.putBack(c) }
         }
+        let toast = ToastState(title: name, subtitle: DeviceBattery.summary(parts, connected: true),
+                               icon: "device:" + symbol, badge: nil, card: true,
+                               battery: parts, volume: Self.outputVolume(for: name), id: id)
+        current = ToastRequest(toast: toast, hold: 3.5, key: "device|" + name)
+        since = nil
+        withAnimation(NotchMotion.spring(0.5, 0.72)) { NotchState.shared.toast = toast }
         // Buds report their levels a moment after connecting — refresh.
         for delay in [0.8, 2.0, 3.5] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
@@ -121,7 +295,7 @@ final class Toasts {
         }
         hideWork?.cancel(); hideWork = nil
         coverTimer?.invalidate()
-        let started = Date()
+        var age: TimeInterval = 0, lastTick = Date()     // age stands still while the volume pill covers the card
         var lastSeen = Date()
         let t = Timer(timeInterval: 0.05, repeats: true) { [weak self] timer in
             guard let self else { timer.invalidate(); return }
@@ -130,7 +304,8 @@ final class Toasts {
                 lastSeen = Date()
                 BannerDismisser.shared.dismissNow()
             }
-            let age = Date().timeIntervalSince(started)
+            if NotchState.shared.hud == nil { age += Date().timeIntervalSince(lastTick) }
+            lastTick = Date()
             // At least 3.5s, longer only if the macOS banner is somehow still up; never past 10s.
             if (age > 3.5 && Date().timeIntervalSince(lastSeen) > 0.3) || age > 10 {
                 timer.invalidate()
@@ -165,10 +340,7 @@ final class Toasts {
         }
     }
 
-    func dismiss() {
-        hideWork?.cancel()
-        withAnimation(NotchMotion.collapse) { NotchState.shared.toast = nil }
-    }
+    func dismiss() { close(NotchMotion.collapse) }
 
     /// A click on a pop-up: Claude/Codex open their app; everything else
     /// just tucks away (the next click opens the island).
@@ -177,10 +349,7 @@ final class Toasts {
     }
 
     /// Clicked away: a quick, snappy tuck back into the notch.
-    func dismissQuickly() {
-        hideWork?.cancel()
-        withAnimation(.spring(response: 0.24, dampingFraction: 0.92)) { NotchState.shared.toast = nil }
-    }
+    func dismissQuickly() { close(NotchMotion.spring(0.24, 0.92)) }
 
     /// Clicking the toast jumps to the app it's about (Claude, Codex, …).
     func activate() {
@@ -255,7 +424,7 @@ private struct ToastIcon: View {
             // Hardware (AirPods, Beats…): a big, crisp glyph, no tile — like
             // the iPhone's connection pop-up. Optional tint: "device:wifi#34C759".
             let parts = String(icon.dropFirst(7)).split(separator: "#", maxSplits: 1).map(String.init)
-            Image(systemName: parts[0])
+            Image(systemName: parts.first ?? "bell.fill")
                 .font(.system(size: 26, weight: .regular))
                 .symbolRenderingMode(.hierarchical)
                 .foregroundStyle(parts.count > 1 ? Color(hex: parts[1]) : .ink)
@@ -307,7 +476,7 @@ struct ToastIslandContent: View {
                     .frame(maxHeight: .infinity)
             }
         }
-        .overlay(Sheen().id(toast.id).allowsHitTesting(false))
+        .overlay { if !NotchMotion.reduced { Sheen().id(toast.id).allowsHitTesting(false) } }
     }
 
     /// Each element enters on its own beat — logo pops with a twist, title
@@ -323,26 +492,7 @@ private struct ToastRowView: View {
     var body: some View {
         HStack(spacing: 11) {
             ToastIcon(icon: toast.icon)
-                .keyframeAnimator(initialValue: Pop(), trigger: go.fired) { v, p in
-                    v.scaleEffect(go.fired ? p.scale : 0.25)
-                        .rotationEffect(.degrees(go.fired ? p.angle : -14))
-                        .opacity(go.fired ? p.opacity : 0)
-                } keyframes: { _ in
-                    KeyframeTrack(\.scale) {
-                        LinearKeyframe(0.25, duration: 0.06)
-                        SpringKeyframe(1.18, duration: 0.24, spring: .snappy)
-                        SpringKeyframe(1.0, duration: 0.3, spring: .bouncy)
-                    }
-                    KeyframeTrack(\.angle) {
-                        LinearKeyframe(-14, duration: 0.06)
-                        SpringKeyframe(4, duration: 0.24)
-                        SpringKeyframe(0, duration: 0.3)
-                    }
-                    KeyframeTrack(\.opacity) {
-                        LinearKeyframe(0, duration: 0.06)
-                        LinearKeyframe(1, duration: 0.14)
-                    }
-                }
+                .modifier(IconPop(go: go.fired))
             VStack(alignment: .leading, spacing: 1.5) {
                 Text(toast.title)
                     .font(.system(size: 12.5, weight: .semibold))
@@ -364,19 +514,7 @@ private struct ToastRowView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .symbolRenderingMode(.palette)
                     .foregroundStyle(.black, Color(red: 0.2, green: 0.82, blue: 0.4))
-                    .keyframeAnimator(initialValue: Pop(scale: 0, angle: 0), trigger: go.fired) { v, p in
-                        v.scaleEffect(go.fired ? p.scale : 0).opacity(go.fired ? p.opacity : 0)
-                    } keyframes: { _ in
-                        KeyframeTrack(\.scale) {
-                            LinearKeyframe(0, duration: 0.3)
-                            SpringKeyframe(1.3, duration: 0.2, spring: .snappy)
-                            SpringKeyframe(1.0, duration: 0.3, spring: .bouncy)
-                        }
-                        KeyframeTrack(\.opacity) {
-                            LinearKeyframe(0, duration: 0.3)
-                            LinearKeyframe(1, duration: 0.1)
-                        }
-                    }
+                    .modifier(CheckPop(go: go.fired))
             }
         }
         .onAppear { DispatchQueue.main.async { go.fired = true } }
@@ -393,26 +531,86 @@ private struct Pop {
     var opacity: Double = 0
 }
 
+/// The logo pops in with a twist. (All of these: just a short fade with Reduce Motion.)
+private struct IconPop: ViewModifier {
+    let go: Bool
+    func body(content: Content) -> some View {
+        if NotchMotion.reduced { content.modifier(FadeIn(go: go)) } else {
+            content.keyframeAnimator(initialValue: Pop(), trigger: go) { v, p in
+                v.scaleEffect(go ? p.scale : 0.25)
+                    .rotationEffect(.degrees(go ? p.angle : -14))
+                    .opacity(go ? p.opacity : 0)
+            } keyframes: { _ in
+                KeyframeTrack(\.scale) {
+                    LinearKeyframe(0.25, duration: 0.06)
+                    SpringKeyframe(1.18, duration: 0.24, spring: .snappy)
+                    SpringKeyframe(1.0, duration: 0.3, spring: .bouncy)
+                }
+                KeyframeTrack(\.angle) {
+                    LinearKeyframe(-14, duration: 0.06)
+                    SpringKeyframe(4, duration: 0.24)
+                    SpringKeyframe(0, duration: 0.3)
+                }
+                KeyframeTrack(\.opacity) {
+                    LinearKeyframe(0, duration: 0.06)
+                    LinearKeyframe(1, duration: 0.14)
+                }
+            }
+        }
+    }
+}
+
+/// The check bounces in last.
+private struct CheckPop: ViewModifier {
+    let go: Bool
+    func body(content: Content) -> some View {
+        if NotchMotion.reduced { content.modifier(FadeIn(go: go)) } else {
+            content.keyframeAnimator(initialValue: Pop(scale: 0, angle: 0), trigger: go) { v, p in
+                v.scaleEffect(go ? p.scale : 0).opacity(go ? p.opacity : 0)
+            } keyframes: { _ in
+                KeyframeTrack(\.scale) {
+                    LinearKeyframe(0, duration: 0.3)
+                    SpringKeyframe(1.3, duration: 0.2, spring: .snappy)
+                    SpringKeyframe(1.0, duration: 0.3, spring: .bouncy)
+                }
+                KeyframeTrack(\.opacity) {
+                    LinearKeyframe(0, duration: 0.3)
+                    LinearKeyframe(1, duration: 0.1)
+                }
+            }
+        }
+    }
+}
+
+private struct FadeIn: ViewModifier {
+    let go: Bool
+    func body(content: Content) -> some View {
+        content.opacity(go ? 1 : 0).animation(.easeOut(duration: 0.15), value: go)
+    }
+}
+
 /// Rise out of a blur after `delay`.
 private struct Rise: ViewModifier {
     let delay: Double
     let go: Bool
     struct V { var y: CGFloat = 9; var blur: CGFloat = 6; var opacity: Double = 0 }
     func body(content: Content) -> some View {
-        content.keyframeAnimator(initialValue: V(), trigger: go) { v, p in
-            v.offset(y: go ? p.y : 9).blur(radius: go ? p.blur : 6).opacity(go ? p.opacity : 0)
-        } keyframes: { _ in
-            KeyframeTrack(\.y) {
-                LinearKeyframe(9, duration: delay)
-                SpringKeyframe(0, duration: 0.42, spring: .smooth)
-            }
-            KeyframeTrack(\.blur) {
-                LinearKeyframe(6, duration: delay)
-                CubicKeyframe(0, duration: 0.3)
-            }
-            KeyframeTrack(\.opacity) {
-                LinearKeyframe(0, duration: delay)
-                CubicKeyframe(1, duration: 0.25)
+        if NotchMotion.reduced { content.modifier(FadeIn(go: go)) } else {
+            content.keyframeAnimator(initialValue: V(), trigger: go) { v, p in
+                v.offset(y: go ? p.y : 9).blur(radius: go ? p.blur : 6).opacity(go ? p.opacity : 0)
+            } keyframes: { _ in
+                KeyframeTrack(\.y) {
+                    LinearKeyframe(9, duration: delay)
+                    SpringKeyframe(0, duration: 0.42, spring: .smooth)
+                }
+                KeyframeTrack(\.blur) {
+                    LinearKeyframe(6, duration: delay)
+                    CubicKeyframe(0, duration: 0.3)
+                }
+                KeyframeTrack(\.opacity) {
+                    LinearKeyframe(0, duration: delay)
+                    CubicKeyframe(1, duration: 0.25)
+                }
             }
         }
     }
@@ -457,7 +655,7 @@ private struct DeviceCardView: View {
     var body: some View {
         HStack(spacing: 11) {
             ToastIcon(icon: toast.icon)
-                .scaleEffect(go.fired ? 1 : 0.4)
+                .scaleEffect(go.fired || NotchMotion.reduced ? 1 : 0.4)
                 .opacity(go.fired ? 1 : 0)
                 .animation(.spring(response: 0.45, dampingFraction: 0.6), value: go.fired)
             VStack(alignment: .leading, spacing: 3) {

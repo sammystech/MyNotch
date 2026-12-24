@@ -23,6 +23,12 @@ receiver → {"t":"ok","v":2,"mac":"<receiver name>","platform":"mac"}   already
 sender   → {"t":"pair","code":"4821"}
 receiver → {"t":"ok",...} | {"t":"bad"}
 ```
+The Mac limits pairing: one `hello` per connection, lines of at most 8 KB until paired, and every
+5 wrong codes change the code and lock pairing for 1 minute, then 2, 4… up to an hour (codes sent
+meanwhile get `bad`).
+
+Everything is plain TCP: nothing is encrypted, and the device id is what proves a sender is paired.
+
 Pairing is remembered on the receiver by device id. One paired id per sender device (the iPhone app,
 its share extension and its Shortcuts actions all use the same id).
 
@@ -47,13 +53,16 @@ done    receiver → sender {"t":"done","id":"<item uuid>"} once that item is fu
   as bytes arrive (never hold a whole video in memory).
 - A dropped connection mid-body: the receiver deletes the partial file; the sender reports failure
   for the items without a `done`.
+- 30 s without a byte mid-transfer counts as dropped (Mac receiver, and the Mac as sender).
+- Largest item: 64 GB on the Mac, 4 GB on the iPhone. The Mac also refuses what doesn't fit its disk.
 
 ## v1 compatibility (Portal builds ≤ 4)
 `{"t":"item",...}` = meta + body in one (no id; ack is `{"t":"done"}`), and
 `{"t":"approach","p":…}` = carry move. Receivers keep accepting both.
 
 ## Where things land
-- Mac: `~/Downloads/Portal`, then the notch shelf; text → clipboard.
+- Mac: `~/Downloads/Portal`, then the notch shelf; text → clipboard. Files stream into
+  `~/Downloads/Portal/.incoming` and move out, marked as downloaded (quarantine), once complete.
 - iPhone: photos/videos → Photos (add-only permission), other files → Portal's folder in the Files app;
   text → clipboard.
 - Windows: `Downloads\Portal`; text → clipboard.

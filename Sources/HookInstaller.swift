@@ -50,19 +50,21 @@ enum HookInstaller {
     /// Settings → Set Up. Returns a short message for the UI.
     @discardableResult
     static func install() -> String {
-        var done: [String] = []
+        guard claudePresent || codexPresent else { return "Claude Code and Codex weren't found on this Mac." }
+        var done: [String] = [], failed: [String] = []
         if claudePresent {
             write(claudeHook, to: claudeScript)
             if !claudeInstalled { addClaudeStopHook() }
             if claudeInstalled { done.append("Claude Code") }
+            else { failed.append("Couldn't add to ~/.claude/settings.json (is it valid JSON?). Nothing in it was changed.") }
         }
         if codexPresent {
             write(codexHook, to: codexScript)
             if !codexInstalled { setCodexNotify() }
             if codexInstalled { done.append("Codex") }
+            else { failed.append("My Notch can't safely edit ~/.codex/config.toml, so it wasn't changed. To connect Codex, set this in it: \(codexNotifyLine)") }
         }
-        return done.isEmpty ? "Claude Code and Codex weren't found on this Mac."
-                            : "Connected: " + done.joined(separator: " and ")
+        return ((done.isEmpty ? [] : ["Connected: " + done.joined(separator: " and ") + "."]) + failed).joined(separator: " ")
     }
 
     // MARK: Config edits (each backed up first)
@@ -70,13 +72,15 @@ enum HookInstaller {
     private static func addClaudeStopHook() {
         let fm = FileManager.default
         var root: [String: Any] = [:]
-        if let d = fm.contents(atPath: claudeSettings) {
-            guard let parsed = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return }  // never clobber a file we can't read
+        if fm.fileExists(atPath: claudeSettings) {
+            guard let d = fm.contents(atPath: claudeSettings),
+                  let parsed = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return }  // never clobber a file we can't read
             root = parsed
-            try? fm.removeItem(atPath: claudeSettings + ".bak-mynotch")
-            try? fm.copyItem(atPath: claudeSettings, toPath: claudeSettings + ".bak-mynotch")
         }
+        // Same for a hooks section in a shape we don't know.
+        guard root["hooks"] == nil || root["hooks"] is [String: Any] else { return }
         var hooks = root["hooks"] as? [String: Any] ?? [:]
+        guard hooks["Stop"] == nil || hooks["Stop"] is [Any] else { return }
         var stop = hooks["Stop"] as? [Any] ?? []
         stop.append(["hooks": [["type": "command", "command": "~/.claude/hooks/notch-done.sh",
                                 "timeout": 10, "async": true]]])
@@ -84,50 +88,68 @@ enum HookInstaller {
         root["hooks"] = hooks
         guard let out = try? JSONSerialization.data(withJSONObject: root,
                                                     options: [.prettyPrinted, .withoutEscapingSlashes]) else { return }
-        try? fm.createDirectory(atPath: home + "/.claude", withIntermediateDirectories: true)
-        try? out.write(to: URL(fileURLWithPath: claudeSettings), options: .atomic)
+        backUp(claudeSettings)
+        try? out.write(to: realFile(claudeSettings), options: .atomic)
     }
 
     /// Codex allows ONE notify program. If another one is set, keep it working:
     /// it's saved as notch-previous-notify.sh and our script runs it first.
     private static func setCodexNotify() {
-        let fm = FileManager.default
-        var text = (try? String(contentsOfFile: codexConfig, encoding: .utf8)) ?? ""
-        if fm.fileExists(atPath: codexConfig) {
-            try? fm.removeItem(atPath: codexConfig + ".bak-mynotch")
-            try? fm.copyItem(atPath: codexConfig, toPath: codexConfig + ".bak-mynotch")
+        var text = ""
+        if FileManager.default.fileExists(atPath: codexConfig) {
+            guard let t = try? String(contentsOfFile: codexConfig, encoding: .utf8) else { return }   // never clobber a file we can't read
+            text = t
         }
-        let ours = "notify = [\"\(codexScript)\"]"
-        var lines = text.components(separatedBy: "\n")
-        if let i = lines.firstIndex(where: { isTopLevelNotify($0) }) {
-            if let args = parseTomlStringArray(lines[i]), !args.isEmpty {
-                let quoted = args.map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }.joined(separator: " ")
-                write("#!/bin/bash\n# The notify program Codex had before My Notch; My Notch's hook runs it first.\nexec \(quoted) \"$@\"\n",
-                      to: codexPrevious)
-            }
-            lines[i] = ours
-        } else {
-            // Top-level keys must come before the first [table].
-            let at = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("[") }) ?? lines.count
-            lines.insert(ours, at: at)
+        guard let edit = settingNotify(in: text) else { return }
+        if !edit.previous.isEmpty {
+            let quoted = edit.previous.map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }.joined(separator: " ")
+            write("#!/bin/bash\n# The notify program Codex had before My Notch; My Notch's hook runs it first.\nexec \(quoted) \"$@\"\n",
+                  to: codexPrevious)
         }
-        text = lines.joined(separator: "\n")
-        try? fm.createDirectory(atPath: home + "/.codex", withIntermediateDirectories: true)
-        try? text.write(toFile: codexConfig, atomically: true, encoding: .utf8)
+        backUp(codexConfig)
+        try? edit.text.write(to: realFile(codexConfig), atomically: true, encoding: .utf8)
     }
 
-    private static func isTopLevelNotify(_ line: String) -> Bool {
+    private static var codexNotifyLine: String { "notify = [\"\(codexScript)\"]" }
+
+    /// The config with our notify line in it, and the program that was there
+    /// before (empty = none). nil = there is one, but not on a single line we
+    /// fully understand (spread over several lines, a comment, '…' strings):
+    /// a wrong edit would stop Codex from starting, so leave the file alone.
+    static func settingNotify(in toml: String) -> (text: String, previous: [String])? {
+        var lines = toml.components(separatedBy: "\n")
+        guard lines.contains(where: isNotify) else {
+            // The very top is always outside every [table] and array.
+            return ((toml.isEmpty ? [codexNotifyLine, ""] : [codexNotifyLine] + lines).joined(separator: "\n"), [])
+        }
+        // With multi-line strings around, a "notify =" line might be just text.
+        guard !toml.contains("\"\"\""), !toml.contains("\u{27}\u{27}\u{27}") else { return nil }
+        guard let i = topLevelNotify(lines) else {      // only inside a [table]: not Codex's setting
+            return (([codexNotifyLine] + lines).joined(separator: "\n"), [])
+        }
+        guard let args = parseTomlStringArray(lines[i]) else { return nil }
+        lines[i] = codexNotifyLine
+        return (lines.joined(separator: "\n"), args)
+    }
+
+    private static func isNotify(_ line: String) -> Bool {
         let t = line.trimmingCharacters(in: .whitespaces)
         return t.hasPrefix("notify") && t.dropFirst(6).trimmingCharacters(in: .whitespaces).hasPrefix("=")
     }
 
-    /// The top-level `notify = [...]` line (before any [table]).
-    private static func notifyLine(in toml: String) -> String? {
-        for line in toml.components(separatedBy: "\n") {
-            if line.trimmingCharacters(in: .whitespaces).hasPrefix("[") { return nil }
-            if isTopLevelNotify(line) { return line }
+    /// The `notify = [...]` line before any [table]. A line inside a multi-line
+    /// array can start with "[" too, so a table's name has to start with a letter.
+    private static func topLevelNotify(_ lines: [String]) -> Int? {
+        for (i, line) in lines.enumerated() {
+            if line.range(of: #"^\s*\[\[?\s*(?!(true|false)\b)[A-Za-z_]"#, options: .regularExpression) != nil { return nil }
+            if isNotify(line) { return i }
         }
         return nil
+    }
+
+    private static func notifyLine(in toml: String) -> String? {
+        let lines = toml.components(separatedBy: "\n")
+        return topLevelNotify(lines).map { lines[$0] }
     }
 
     /// `notify = ["a", "b\"c"]` → ["a", "b\"c"]. TOML basic strings are
@@ -139,11 +161,24 @@ enum HookInstaller {
         return (try? JSONSerialization.jsonObject(with: d)) as? [String]
     }
 
+    private static func backUp(_ path: String) {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: path) else { return }
+        try? fm.removeItem(atPath: path + ".bak-mynotch")
+        try? fm.copyItem(at: realFile(path), to: URL(fileURLWithPath: path + ".bak-mynotch"))
+    }
+
+    /// Follows a symlink (dotfiles setups): an atomic write to the link itself
+    /// would replace it with a plain file.
+    private static func realFile(_ path: String) -> URL {
+        URL(fileURLWithPath: path).resolvingSymlinksInPath()
+    }
+
     private static func write(_ script: String, to path: String) {
         let fm = FileManager.default
         if let cur = try? String(contentsOfFile: path, encoding: .utf8), cur == script { return }
         try? fm.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-        try? script.write(toFile: path, atomically: true, encoding: .utf8)
+        try? script.write(to: realFile(path), atomically: true, encoding: .utf8)
         try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
     }
 
@@ -190,7 +225,8 @@ enum HookInstaller {
       /usr/bin/open -g "mynotch://notify?title=$(enc "$TITLE")&subtitle=$(enc "$MSG")&icon=claude&sound=Ping&source=claude"
     else
       /usr/bin/afplay /System/Library/Sounds/Ping.aiff &
-      /usr/bin/osascript -e "display notification \"$MSG\" with title \"$TITLE\"" >/dev/null 2>&1
+      # As arguments, never pasted into the script: a folder's name must not run as code.
+      /usr/bin/osascript -e 'on run a' -e 'display notification (item 2 of a) with title (item 1 of a)' -e 'end run' "$TITLE" "$MSG" >/dev/null 2>&1
     fi
     exit 0
 
@@ -247,7 +283,8 @@ enum HookInstaller {
       /usr/bin/open -g "mynotch://notify?title=$(enc "$TITLE")&subtitle=$(enc "$MSG")&icon=app:$(enc /Applications/Codex.app)&sound=Ping&source=codex"
     else
       /usr/bin/afplay /System/Library/Sounds/Ping.aiff &
-      /usr/bin/osascript -e "display notification \"$MSG\" with title \"$TITLE\"" >/dev/null 2>&1
+      # As arguments, never pasted into the script: a folder's name must not run as code.
+      /usr/bin/osascript -e 'on run a' -e 'display notification (item 2 of a) with title (item 1 of a)' -e 'end run' "$TITLE" "$MSG" >/dev/null 2>&1
     fi
     exit 0
 

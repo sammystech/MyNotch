@@ -7,9 +7,63 @@ import UniformTypeIdentifiers
 
 struct ShelfItem: Identifiable, Equatable {
     let id = UUID()
-    let url: URL
+    var url: URL
+    var bookmark: Data?         // finds the file again after a move or rename
     var name: String { url.lastPathComponent }
-    static func == (a: ShelfItem, b: ShelfItem) -> Bool { a.id == b.id }
+    static func == (a: ShelfItem, b: ShelfItem) -> Bool { a.id == b.id && a.url == b.url }
+}
+
+/// What gets saved per tray file, and how it's found again.
+struct ShelfRecord: Equatable {
+    var path: String
+    var bookmark: Data?
+
+    enum Found: Equatable {
+        case here(URL)
+        case away           // on a drive that isn't mounted right now
+        case gone           // deleted, or in the Trash
+    }
+
+    /// Can block on a slow disk; never mounts anything or shows UI.
+    func find() -> Found {
+        if FileManager.default.fileExists(atPath: path) { return .here(URL(fileURLWithPath: path)) }
+        var stale = false
+        if let bookmark,
+           let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
+                              relativeTo: nil, bookmarkDataIsStale: &stale),
+           !url.pathComponents.contains(".Trash"), !url.pathComponents.contains(".Trashes"),
+           FileManager.default.fileExists(atPath: url.path) { return .here(url) }
+        return Self.volumeMissing(path) ? .away : .gone
+    }
+
+    /// /Volumes/<name>/… with nothing mounted there.
+    static func volumeMissing(_ path: String) -> Bool {
+        let c = URL(fileURLWithPath: path).pathComponents       // "/", "Volumes", name, …
+        guard c.count > 2, c[1] == "Volumes" else { return false }
+        let mounted = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil) ?? []
+        return !mounted.contains { $0.path == "/Volumes/" + c[2] }
+    }
+
+    // UserDefaults form. `shelfPaths` (plain paths) is what older versions saved.
+    static let key = "shelfItems", oldKey = "shelfPaths"
+
+    static func load(_ d: UserDefaults) -> [ShelfRecord] {
+        if let saved = d.array(forKey: key) as? [[String: Any]] {
+            return saved.compactMap { r in
+                (r["path"] as? String).map { ShelfRecord(path: $0, bookmark: r["bookmark"] as? Data) }
+            }
+        }
+        return (d.stringArray(forKey: oldKey) ?? []).map { ShelfRecord(path: $0, bookmark: nil) }
+    }
+
+    static func save(_ records: [ShelfRecord], _ d: UserDefaults) {
+        d.set(records.map { r -> [String: Any] in
+            var o: [String: Any] = ["path": r.path]
+            o["bookmark"] = r.bookmark
+            return o
+        }, forKey: key)
+        d.removeObject(forKey: oldKey)
+    }
 }
 
 // MARK: - Controller
@@ -23,9 +77,35 @@ final class ShelfController: ObservableObject {
     @Published private(set) var thumbs: [UUID: NSImage] = [:]
     @Published var landed: UUID?          // most recent arrival, for the drop pop
 
-    private let storeKey = "shelfPaths"
+    /// Files just cleared, kept for a few seconds so "Undo" can bring them back.
+    @Published private(set) var cleared: [ShelfItem] = []
+    private var clearedWork: DispatchWorkItem?
+    /// Saved files still being looked up by `restore()`; always saved along
+    /// with `items`, so nothing is lost if the tray changes meanwhile.
+    private var unrestored: [ShelfRecord] = []
+    private var mountObserver: NSObjectProtocol?
 
-    init() { restore() }
+    /// Where files dragged in as promises (Mail, Photos, browsers) are written.
+    /// Files here that no longer have a tray item are deleted at the next launch.
+    static let promiseDir: URL = {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("MyNotch/Dropped", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+
+    init() {
+        restore()
+        // A drive came back: its files get their pictures (and new places) again.
+        mountObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            for item in self.items where item.url.path.hasPrefix("/Volumes/") { self.loadThumb(for: item) }
+        }
+    }
+
+    /// Springs, or short fades with Reduce Motion on.
+    private static func motion(_ a: Animation) -> Animation { NotchMotion.reduced ? .easeOut(duration: 0.15) : a }
 
     func add(_ urls: [URL]) {
         var new: [ShelfItem] = []
@@ -37,14 +117,17 @@ final class ShelfController: ObservableObject {
         guard !new.isEmpty else { return }
 
         // Bouncy spring so files visibly "land" on the shelf.
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.6)) {
+        withAnimation(Self.motion(.spring(response: 0.34, dampingFraction: 0.6))) {
             items.append(contentsOf: new)
         }
         new.forEach(loadThumb)
+        makeBookmarks(new)
         landed = new.last?.id
         persist()
         syncState()
-        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .default)
+        if Prefs.shared.haptics {
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .default)
+        }
         // Clear the "just landed" marker after the pop finishes.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             if self?.landed == new.last?.id { self?.landed = nil }
@@ -53,16 +136,17 @@ final class ShelfController: ObservableObject {
 
     /// Mirrors emptiness into NotchState — drives hover-to-open and panel height.
     private func syncState() {
-        let has = !items.isEmpty
+        // While "Undo" is showing the panel keeps its size, so the button stays put.
+        let has = !items.isEmpty || !cleared.isEmpty
         if NotchState.shared.shelfHasFiles != has {
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
+            withAnimation(Self.motion(.spring(response: 0.34, dampingFraction: 0.8))) {
                 NotchState.shared.shelfHasFiles = has
             }
         }
     }
 
     func remove(_ item: ShelfItem) {
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) {
+        withAnimation(Self.motion(.spring(response: 0.3, dampingFraction: 0.75))) {
             items.removeAll { $0.id == item.id }
         }
         thumbs[item.id] = nil
@@ -71,13 +155,47 @@ final class ShelfController: ObservableObject {
     }
 
     func clear() {
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) {
+        cleared = items
+        clearedWork?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.forgetCleared() }
+        clearedWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: w)
+        unrestored = []
+        withAnimation(Self.motion(.spring(response: 0.3, dampingFraction: 0.75))) {
             items.removeAll()
         }
         thumbs.removeAll()
         persist()
         syncState()
     }
+
+    func undoClear() {
+        let back = cleared.filter { c in !items.contains { $0.url == c.url } }
+        withAnimation(Self.motion(.spring(response: 0.34, dampingFraction: 0.6))) { items = back + items }
+        back.forEach(loadThumb)
+        clearedWork?.cancel()
+        forgetCleared()
+        persist()
+    }
+
+    private func forgetCleared() {
+        cleared = []
+        syncState()
+    }
+
+    /// The file's place right now: follows a move or rename in Finder. Falls
+    /// back to the last known place when it can't be found.
+    func locate(_ item: ShelfItem) -> URL {
+        guard case .here(let url) = ShelfRecord(path: item.url.path, bookmark: item.bookmark).find(),
+              url.path != item.url.path else { return item.url }
+        if let i = items.firstIndex(where: { $0.id == item.id }) {
+            items[i].url = url
+            persist()
+        }
+        return url
+    }
+
+    var locatedURLs: [URL] { items.map(locate) }
 
     /// Hand files to AirDrop — the system share sheet takes it from there.
     func airDrop(_ urls: [URL]) {
@@ -86,10 +204,10 @@ final class ShelfController: ObservableObject {
         svc.perform(withItems: urls)
     }
 
-    func open(_ item: ShelfItem) { NSWorkspace.shared.open(item.url) }
+    func open(_ item: ShelfItem) { NSWorkspace.shared.open(locate(item)) }
 
     func revealInFinder(_ item: ShelfItem) {
-        NSWorkspace.shared.activateFileViewerSelecting([item.url])
+        NSWorkspace.shared.activateFileViewerSelecting([locate(item)])
     }
 
     // MARK: Thumbnails
@@ -114,29 +232,71 @@ final class ShelfController: ObservableObject {
         }
     }
 
-    // MARK: Persistence (survives relaunch; drops anything since deleted/moved)
+    // MARK: Persistence (survives relaunch; drops anything since deleted)
 
     private func persist() {
-        UserDefaults.standard.set(items.map(\.url.path), forKey: storeKey)
+        ShelfRecord.save(unrestored + items.map { ShelfRecord(path: $0.url.path, bookmark: $0.bookmark) }, .standard)
+    }
+
+    /// Bookmarks are made in the background: a slow disk can take a while.
+    private func makeBookmarks(_ list: [ShelfItem]) {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let made = list.compactMap { item in (try? item.url.bookmarkData()).map { (item.id, $0) } }
+            guard !made.isEmpty else { return }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                for (id, data) in made {
+                    if let i = self.items.firstIndex(where: { $0.id == id }) { self.items[i].bookmark = data }
+                    if let i = self.cleared.firstIndex(where: { $0.id == id }) { self.cleared[i].bookmark = data }
+                }
+                self.persist()
+            }
+        }
     }
 
     /// Existence checks run in the background: a saved path on a sleeping
     /// external disk or a dropped network share can block for seconds.
     private func restore() {
-        let paths = UserDefaults.standard.stringArray(forKey: storeKey) ?? []
-        guard !paths.isEmpty else { syncState(); return }
+        let saved = ShelfRecord.load(.standard)
+        unrestored = saved
+        // Listed now, before anything new can be dropped in.
+        let promised = (try? FileManager.default.contentsOfDirectory(at: Self.promiseDir, includingPropertiesForKeys: nil)) ?? []
+        guard !saved.isEmpty else { syncState(); Self.sweep(promised, keep: []); return }
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let alive = paths.filter { FileManager.default.fileExists(atPath: $0) }
-            DispatchQueue.main.async {
-                guard let self else { return }
-                for p in alive where !self.items.contains(where: { $0.url.path == p }) {
-                    let item = ShelfItem(url: URL(fileURLWithPath: p))
-                    self.items.append(item)
-                    self.loadThumb(for: item)
+            let alive = saved.compactMap { r -> ShelfItem? in
+                switch r.find() {
+                case .here(let url): return ShelfItem(url: url, bookmark: r.bookmark)
+                case .away: return ShelfItem(url: URL(fileURLWithPath: r.path), bookmark: r.bookmark)
+                case .gone: return nil
                 }
-                if alive.count != paths.count { self.persist() }   // prune stale entries
+            }
+            Self.sweep(promised, keep: alive.map(\.url))
+            DispatchQueue.main.async {
+                guard let self, !self.unrestored.isEmpty else { return }      // cleared meanwhile
+                self.unrestored = []
+                let back = alive.filter { a in !self.items.contains { $0.url.path == a.url.path } }
+                self.items = back + self.items
+                back.forEach(self.loadThumb)
+                self.makeBookmarks(back.filter { $0.bookmark == nil })        // saved by an older version
+                self.persist()
                 self.syncState()
             }
+        }
+    }
+
+    /// Deletes promised files (only ever from `promiseDir`) no tray item points to.
+    private static func sweep(_ promised: [URL], keep: [URL]) {
+        guard !promised.isEmpty else { return }
+        DispatchQueue.global(qos: .utility).async {
+            for url in orphans(promised, keep: keep) { try? FileManager.default.removeItem(at: url) }
+        }
+    }
+
+    static func orphans(_ promised: [URL], keep: [URL]) -> [URL] {
+        let kept = keep.map { $0.resolvingSymlinksInPath().path }
+        return promised.filter { p in
+            let path = p.resolvingSymlinksInPath().path
+            return !kept.contains { $0 == path || $0.hasPrefix(path + "/") }
         }
     }
 }
@@ -185,7 +345,7 @@ private struct DropBox: ViewModifier {
                     style: StrokeStyle(lineWidth: targeted ? 1.5 : 1,
                                        dash: (dashed && !targeted) ? [5, 4] : []))
             )
-            .scaleEffect(targeted ? 1.03 : 1)
+            .scaleEffect(targeted && !NotchMotion.reduced ? 1.03 : 1)
             .animation(NotchMotion.nudge, value: targeted)
             .animation(NotchMotion.nudge, value: dragging)
     }
@@ -200,7 +360,7 @@ private struct AirDropBox: View {
         let targeted = state.dropTarget == .airdrop
         Button {
             // Click = AirDrop everything on the tray.
-            controller.airDrop(controller.items.map(\.url))
+            controller.airDrop(controller.locatedURLs)
         } label: {
             VStack(spacing: compact ? 4 : 8) {
                 ZStack {
@@ -248,7 +408,7 @@ private struct PhoneBox: View {
         let targeted = state.dropTarget == .phone(peer.id)
         let busy = portal.busy.contains(peer.id)
         Button {
-            portal.send(controller.items.map(\.url), to: peer)
+            portal.send(controller.locatedURLs, to: peer)
         } label: {
             VStack(spacing: 4) {
                 ZStack {
@@ -288,7 +448,12 @@ private struct TrayBox: View {
     var body: some View {
         let targeted = state.dropTarget == .tray || (state.dragActive && state.dropTarget == nil)
         ZStack {
-            if controller.items.isEmpty {
+            if controller.items.isEmpty && !controller.cleared.isEmpty {
+                VStack(spacing: 0) {
+                    Spacer()
+                    footer
+                }
+            } else if controller.items.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: targeted ? "arrow.down.doc.fill" : "tray.fill")
                         .font(.system(size: 22, weight: .medium))
@@ -319,21 +484,32 @@ private struct TrayBox: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 8)
                     }
-                    HStack {
-                        Text("^[\(controller.items.count) file](inflect: true)")
-                        Spacer()
-                        Button("Clear All") { controller.clear() }
-                            .buttonStyle(PressStyle(scale: 0.92))
-                    }
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundColor(.ink.opacity(0.4))
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 7)
+                    footer
                 }
             }
         }
         .modifier(DropBox(dragging: state.dragActive, targeted: targeted,
                           dashed: controller.items.isEmpty))
+    }
+
+    private var footer: some View {
+        HStack {
+            Text(controller.items.isEmpty ? "Tray cleared" : "^[\(controller.items.count) file](inflect: true)")
+            Spacer()
+            // Clearing swaps the button for "Undo" for a few seconds.
+            if controller.cleared.isEmpty {
+                Button("Clear All") { controller.clear() }
+                    .buttonStyle(PressStyle(scale: 0.92))
+            } else {
+                Button("Undo") { controller.undoClear() }
+                    .buttonStyle(PressStyle(scale: 0.92))
+                    .accessibilityLabel("Undo clearing the tray")
+            }
+        }
+        .font(.system(size: 9.5, weight: .semibold))
+        .foregroundColor(.ink.opacity(0.4))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 7)
     }
 
     // Two rows once the tray is roomy (NotchNook's default grid height), one
@@ -383,6 +559,7 @@ private struct TrayFileView: View {
                             .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
                     }
                     .buttonStyle(PressStyle())
+                    .accessibilityLabel("Remove \(item.name)")
                     .transition(.scale(scale: 0.5).combined(with: .opacity))
                 }
             }
@@ -393,6 +570,9 @@ private struct TrayFileView: View {
                 .lineLimit(2)
                 .truncationMode(.middle)
                 .frame(width: 70, height: 24, alignment: .top)
+                // The remove button only exists while the pointer is over the tile.
+                .accessibilityAction(named: "Open") { controller.open(item) }
+                .accessibilityAction(named: "Remove \(item.name)") { controller.remove(item) }
         }
         .frame(width: 76, height: Self.height)
         .background(
@@ -404,21 +584,21 @@ private struct TrayFileView: View {
             withAnimation(NotchMotion.press) { hover.on = h }
         }
         // Lands with a spring pop, then settles.
-        .scaleEffect(justLanded ? 1.14 : 1)
+        .scaleEffect(justLanded && !NotchMotion.reduced ? 1.14 : 1)
         .animation(.spring(response: 0.32, dampingFraction: 0.5), value: justLanded)
-        .transition(.asymmetric(
+        .transition(NotchMotion.reduced ? .opacity : .asymmetric(
             insertion: .modifier(active: BloomModifier(progress: 0), identity: BloomModifier(progress: 1))
                 .combined(with: .offset(y: -18)),
             removal: .scale(scale: 0.6).combined(with: .opacity)))
         // Drag back OUT to Finder, Mail, anywhere.
-        .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
+        .onDrag { NSItemProvider(contentsOf: controller.locate(item)) ?? NSItemProvider() }
         .onTapGesture(count: 2) { Haptics.confirm(); controller.open(item) }
         .contextMenu {
             Button("Open") { controller.open(item) }
             Button("Show in Finder") { controller.revealInFinder(item) }
-            Button("AirDrop") { controller.airDrop([item.url]) }
+            Button("AirDrop") { controller.airDrop([controller.locate(item)]) }
             ForEach(portal.peers) { peer in
-                Button("Send to \(peer.name)") { portal.send([item.url], to: peer) }
+                Button("Send to \(peer.name)") { portal.send([controller.locate(item)], to: peer) }
             }
             Divider()
             Button("Remove from Tray") { controller.remove(item) }

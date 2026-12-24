@@ -106,18 +106,25 @@ final class CameraController: ObservableObject {
     /// camera queue: bring the session in line with the latest wish.
     private func applyWish() {
         if wish {
-            if !configured { configure() }
+            // The camera can go away between opens (lid closed, webcam
+            // unplugged) or only arrive later — pick again whenever ours is gone.
+            if !Self.usable((session.inputs.first as? AVCaptureDeviceInput)?.device) { configure() }
             if !session.isRunning { session.startRunning() }
         } else if session.isRunning {
             session.stopRunning()
         }
     }
 
+    /// Connected and not covered by a closed lid.
+    private static func usable(_ d: AVCaptureDevice?) -> Bool { d.map { $0.isConnected && !$0.isSuspended } ?? false }
+
     private func configure() {
         session.beginConfiguration()
+        session.inputs.forEach(session.removeInput)
         session.sessionPreset = .high
-        let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
-            ?? AVCaptureDevice.default(for: .video)
+        let device = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .external],
+                                                      mediaType: .video, position: .unspecified)
+            .devices.first(where: Self.usable)
         if let device, let input = try? AVCaptureDeviceInput(device: device),
            session.canAddInput(input) {
             session.addInput(input)
@@ -125,7 +132,7 @@ final class CameraController: ObservableObject {
             setStatus("No camera found")
         }
         session.commitConfiguration()
-        configured = true
+        configured = !session.inputs.isEmpty
         // The preview's connection only exists once an input is added, so
         // mirroring is applied here (camera queue) — the view was created
         // before the camera was configured.

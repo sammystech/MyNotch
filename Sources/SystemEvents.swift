@@ -1,4 +1,5 @@
 import AppKit
+import CoreBluetooth
 import IOKit
 import IOKit.ps
 import IOKit.usb
@@ -30,6 +31,8 @@ final class SystemEvents: NSObject {
     private var pathMonitor: NWPathMonitor?
     private var online: Bool?
     private var netWork: DispatchWorkItem?
+    private var offlineShown = false              // "Back Online" only answers an offline pop-up
+    private var wakeObservers: [NSObjectProtocol] = []
     private var powerSource: CFRunLoopSource?
     private var onAC: Bool?
     // Charger debounce: a flaky charger flickers off/on constantly. Only a
@@ -46,6 +49,15 @@ final class SystemEvents: NSObject {
         guard !running else { return }
         running = true
         quietUntil = Date().addingTimeInterval(3)
+        // Everything that drops during sleep comes back in the seconds after a
+        // wake; that isn't news.
+        let nc = NSWorkspace.shared.notificationCenter
+        func on(_ name: Notification.Name, _ quiet: @escaping () -> Date) {
+            wakeObservers.append(nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.quietUntil = quiet() })
+        }
+        on(NSWorkspace.willSleepNotification) { .distantFuture }
+        on(NSWorkspace.didWakeNotification) { Date().addingTimeInterval(10) }
+        on(NSWorkspace.screensDidWakeNotification) { Date().addingTimeInterval(10) }   // a sleep that was called off
         startUSB()
         startBluetooth()
         startNetwork()
@@ -60,6 +72,9 @@ final class SystemEvents: NSObject {
     private func stop() {
         guard running else { return }
         running = false
+        wakeObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver); wakeObservers.removeAll()
+        netWork?.cancel(); netWork = nil; offlineShown = false
+        pendingUnplug?.cancel(); pendingUnplug = nil
         if addedIter != 0 { IOObjectRelease(addedIter); addedIter = 0 }
         if removedIter != 0 { IOObjectRelease(removedIter); removedIter = 0 }
         if let p = notifyPort { IONotificationPortDestroy(p); notifyPort = nil }
@@ -73,9 +88,10 @@ final class SystemEvents: NSObject {
 
     private var lastAlert: (key: String, at: Date)?
 
+    /// `key`: a newer pop-up about the same thing replaces the older one.
     private func alert(_ title: String, _ subtitle: String, _ symbol: String,
-                       tint: String? = nil, check: Bool = false) {
-        guard !quiet else { return }
+                       tint: String? = nil, check: Bool = false, key toastKey: String? = nil, evenIfQuiet: Bool = false) {
+        guard running, evenIfQuiet || !quiet else { return }
         // The same event often arrives twice (e.g. Bluetooth classic + LE).
         let key = title + "|" + subtitle
         if let last = lastAlert, last.key == key, Date().timeIntervalSince(last.at) < 4 { return }
@@ -85,7 +101,7 @@ final class SystemEvents: NSObject {
         }
         Toasts.shared.show(title: title, subtitle: subtitle,
                            icon: "device:" + symbol + (tint.map { "#" + $0 } ?? ""),
-                           sound: nil, badge: check ? "check" : nil)
+                           sound: nil, badge: check ? "check" : nil, key: toastKey ?? "device|" + title)
     }
 
     // MARK: USB
@@ -166,9 +182,14 @@ final class SystemEvents: NSObject {
 
     // MARK: Bluetooth
 
-    private func startBluetooth() {
+    /// Also called once Bluetooth has been allowed (BluetoothAccess).
+    func startBluetooth() {
+        guard running, btConnect == nil, !BluetoothAccess.waiting else { return }
         btConnect = IOBluetoothDevice.register(forConnectNotifications: self,
                                                selector: #selector(btConnected(_:device:)))
+        // That call can sit on macOS's permission question; start the quiet
+        // spell after it, so what's already connected isn't announced.
+        quietUntil = Date().addingTimeInterval(3)
     }
 
     @objc private func btConnected(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
@@ -279,16 +300,20 @@ final class SystemEvents: NSObject {
         let up = path.status == .satisfied
         let wifi = path.usesInterfaceType(.wifi) || path.availableInterfaces.contains { $0.type == .wifi }
         guard let was = online else { online = up; return }      // first reading: just remember
+        // Debounce: Wi-Fi often flickers for a second while roaming. Back to
+        // how it was within that second = nothing happened, so cancel first.
+        netWork?.cancel(); netWork = nil
         guard up != was else { return }
-        // Debounce: Wi-Fi often flickers for a second while roaming.
-        netWork?.cancel()
         let w = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.online = up
             if up {
-                self.alert("Back Online", wifi ? "Wi-Fi connected" : "Connected", "wifi", tint: "34C759", check: true)
+                guard self.offlineShown else { return }
+                self.offlineShown = false
+                self.alert("Back Online", wifi ? "Wi-Fi connected" : "Connected", "wifi", tint: "34C759", check: true, key: "network")
             } else {
-                self.alert(wifi ? "Wi-Fi Disconnected" : "No Internet", "Your Mac is offline", "wifi.slash", tint: "FF453A")
+                self.offlineShown = !self.quiet
+                self.alert(wifi ? "Wi-Fi Disconnected" : "No Internet", "Your Mac is offline", "wifi.slash", tint: "FF453A", key: "network")
             }
         }
         netWork = w
@@ -330,7 +355,8 @@ final class SystemEvents: NSObject {
             let w = DispatchWorkItem { [weak self] in
                 guard let self, self.onAC == false else { return }
                 self.chargerAnnounced = false
-                self.alert("On Battery", Self.batteryPercent.map { "\($0)%" } ?? "", Self.batterySymbol)
+                self.alert("On Battery", Self.batteryPercent.map { "\($0)%" } ?? "", Self.batterySymbol,
+                           key: "power", evenIfQuiet: true)
             }
             pendingUnplug = w
             DispatchQueue.main.asyncAfter(deadline: .now() + unplugSettle, execute: w)
@@ -370,7 +396,8 @@ final class SystemEvents: NSObject {
             parts.append("charging on hold")
         }
         alert(info.charging ? "Charging · \(pct)%" : "Plugged In · \(pct)%",
-              parts.joined(separator: " · "), "battery.100percent.bolt", tint: "34C759", check: true)
+              parts.joined(separator: " · "), "battery.100percent.bolt", tint: "34C759", check: true,
+              key: "power", evenIfQuiet: true)       // plugging in often wakes the Mac
     }
 
     /// Which port the power is coming in on, the adapter's wattage, and
@@ -450,6 +477,55 @@ final class SystemEvents: NSObject {
         case ..<63: return "battery.50percent"
         case ..<88: return "battery.75percent"
         default: return "battery.100percent"
+        }
+    }
+}
+
+// MARK: - Bluetooth permission
+
+/// New users are asked for Bluetooth when they press Allow (setup or Settings),
+/// not at launch. Checking never prompts; asking means starting a central manager.
+final class BluetoothAccess: NSObject, ObservableObject, CBCentralManagerDelegate {
+    static let shared = BluetoothAccess()
+    @Published private(set) var state = BluetoothAccess.current
+    private var manager: CBCentralManager?
+
+    /// Set by first-run setup. Earlier installs were asked at launch, so they never wait.
+    static let askLaterKey = "bluetoothAskLater"
+    static var waiting: Bool {
+        UserDefaults.standard.bool(forKey: askLaterKey) && CBManager.authorization == .notDetermined
+    }
+
+    static var current: PermState {
+        switch CBManager.authorization {
+        case .allowedAlways: return .granted
+        case .notDetermined: return .unknown
+        default: return .denied
+        }
+    }
+
+    private override init() {
+        super.init()
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.refresh()
+        }
+    }
+
+    func refresh() { if state != Self.current { state = Self.current } }
+
+    func request() {
+        guard manager == nil else { return }
+        manager = CBCentralManager(delegate: self, queue: nil, options: [CBCentralManagerOptionShowPowerAlertKey: false])
+    }
+
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        guard Self.current != .unknown else { return }
+        DispatchQueue.main.async { [self] in
+            manager = nil
+            refresh()
+            guard Prefs.shared.onboarded else { return }      // the services start when setup is done
+            SystemEvents.shared.startBluetooth()
+            ListeningMode.shared.sync()
         }
     }
 }

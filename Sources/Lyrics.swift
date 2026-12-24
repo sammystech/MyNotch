@@ -256,6 +256,7 @@ final class LyricsController: ObservableObject {
     @Published private(set) var key = ""
     private var memory: [String: SyncedLyrics?] = [:]     // nil value = known miss
     private var inFlight = Set<String>()
+    private var retries = 0                                // for the current key
     private var cancellable: AnyCancellable?
 
     private init() {
@@ -275,11 +276,14 @@ final class LyricsController: ObservableObject {
     }
 
     private func load(_ q: LyricsQuery?) {
-        guard Prefs.shared.lyrics, let q, !q.title.isEmpty else {
+        // No duration = a live stream (or it hasn't arrived yet): there is nothing
+        // to match a recording against, so any hit would be a guess.
+        guard Prefs.shared.lyrics, let q, !q.title.isEmpty, q.duration > 0 else {
             if lyrics != nil { lyrics = nil }
             key = ""; return
         }
         guard key != q.key || lyrics == nil else { return }
+        if key != q.key { retries = 0 }
         key = q.key
         lyrics = nil
         if let hit = memory[q.key] { lyrics = hit; return }
@@ -292,7 +296,15 @@ final class LyricsController: ObservableObject {
                 self.inFlight.remove(q.key)
                 let value = r.lines.isEmpty ? nil : SyncedLyrics(lines: r.lines)
                 if r.definitive { self.memory[q.key] = .some(value) }
-                if self.key == q.key { self.lyrics = value }
+                guard self.key == q.key else { return }
+                self.lyrics = value
+                // Network trouble: the track won't be published again, so retry here.
+                if !r.definitive, self.retries < 3 {
+                    self.retries += 1
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+                        if self?.key == q.key { self?.load(q) }
+                    }
+                }
             }
         }
     }
@@ -367,8 +379,15 @@ struct TrackTimeSchedule: TimelineSchedule {
     func entries(from start: Date, mode: TimelineScheduleMode) -> [Date] {
         guard np.playing else { return [start] }
         let pos = np.position(at: start)
-        return [start] + times.lazy.filter { $0 > pos }.map { start.addingTimeInterval($0 - pos) }
+        return [start] + times.lazy.filter { $0 > pos }.map { start.addingTimeInterval(($0 - pos) / np.rate) }
     }
+}
+
+/// Lines roll upward; with Reduce Motion they just cross-fade.
+private var lyricTransition: AnyTransition {
+    NotchMotion.reduced ? .opacity
+        : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
+                      removal: .move(edge: .top).combined(with: .opacity))
 }
 
 // MARK: - Island: current line + dimmer next line
@@ -394,9 +413,8 @@ struct IslandLyrics: View {
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
             .id(i ?? -1)
-            .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
-                                    removal: .move(edge: .top).combined(with: .opacity)))
-            .animation(.spring(response: 0.45, dampingFraction: 0.9), value: i)
+            .transition(lyricTransition)
+            .animation(NotchMotion.spring(0.45, 0.9), value: i)
         }
         .frame(height: 26)
         .clipped()
@@ -430,9 +448,8 @@ struct LockLyrics: View {
             .multilineTextAlignment(big ? .center : .leading)
             .frame(maxWidth: .infinity, alignment: big ? .center : .leading)
             .id(i ?? -1)
-            .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
-                                    removal: .move(edge: .top).combined(with: .opacity)))
-            .animation(.spring(response: 0.5, dampingFraction: 0.9), value: i)
+            .transition(lyricTransition)
+            .animation(NotchMotion.spring(0.5, 0.9), value: i)
         }
         .frame(height: big ? 70 : 56)
         .clipped()
@@ -461,20 +478,27 @@ struct LockLyrics: View {
 final class LockArtWindow {
     static let shared = LockArtWindow()
     private var panel: NSPanel?
+    private var shown = false
 
     func present(on screen: NSScreen) -> NSWindow {
         let p = panel ?? make()
         p.setFrame(screen.frame, display: false)
-        p.alphaValue = 0
+        shown = true
+        if !p.isVisible { p.alphaValue = 0 }
         p.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { $0.duration = 0.45; p.animator().alphaValue = 1 }
         return p
     }
 
     func dismiss() {
+        shown = false
         guard let p = panel, p.isVisible else { return }
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.2; p.animator().alphaValue = 0 },
-                                             completionHandler: { p.orderOut(nil) })
+                                             completionHandler: { [weak self] in
+            guard let self, !self.shown else { return }      // locked again mid-fade
+            p.orderOut(nil)
+            self.panel = nil       // the clock's timer stops with it
+        })
     }
 
     private func make() -> NSPanel {

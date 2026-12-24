@@ -10,6 +10,7 @@ import AppKit
 final class AirDropWatcher {
     static let shared = AirDropWatcher()
 
+    // Everything below is used on `queue` only.
     private var source: DispatchSourceFileSystemObject?
     private var fd: Int32 = -1
     private let queue = DispatchQueue(label: "mynotch.airdrop", qos: .utility)
@@ -24,13 +25,16 @@ final class AirDropWatcher {
     }
 
     func sync() {
-        if Prefs.shared.airDropLanding { start() } else { stop() }
+        // Off the main thread: the first look into Downloads can wait on a permission prompt.
+        let on = Prefs.shared.airDropLanding
+        queue.async { if on { self.start() } else { self.stop() } }
     }
 
     private func start() {
         guard source == nil else { return }
         // Everything already here is old news.
-        seen = Set((try? FileManager.default.contentsOfDirectory(atPath: downloads.path)) ?? [])
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: downloads.path) else { return }
+        seen = Set(names)
         fd = open(downloads.path, O_EVTONLY)
         Self.log("start fd=\(fd) seen=\(seen.count)")
         guard fd >= 0 else { return }
@@ -42,6 +46,7 @@ final class AirDropWatcher {
     }
 
     private func stop() {
+        scanWork?.cancel()
         source?.cancel(); source = nil; fd = -1
     }
 
@@ -55,10 +60,10 @@ final class AirDropWatcher {
     }
 
     private func scan() {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: downloads.path)) ?? []
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: downloads.path) else { return }
         let fresh = names.filter { !seen.contains($0) && !$0.hasPrefix(".") }
         Self.log("scan names=\(names.count) fresh=\(fresh)")
-        seen.formUnion(names)
+        seen = Set(names)          // a name that left can land again
         for name in fresh {
             let url = downloads.appendingPathComponent(name)
             Self.log("check \(url.lastPathComponent) airdrop=\(Self.isAirDrop(url))")
@@ -84,7 +89,7 @@ final class AirDropWatcher {
         let ext = url.pathExtension.lowercased()
         let kind: PortalArrival.Kind = ["jpg", "jpeg", "heic", "png", "gif", "tiff", "webp"].contains(ext) ? .image
             : ["mov", "mp4", "m4v"].contains(ext) ? .video : .file
-        let thumb: NSImage? = kind == .image ? NSImage(contentsOf: url) : nil
+        let thumb: NSImage? = kind == .image ? PortalArrival.smallImage(url) : nil
         let style = PortalStyle(rawValue: Prefs.shared.airDropStyle) ?? .rainbow
         let arrival = PortalArrival(kind: kind, name: url.lastPathComponent, url: url, text: nil,
                                     style: style, thumbnail: thumb)

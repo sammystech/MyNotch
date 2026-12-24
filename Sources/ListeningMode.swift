@@ -59,7 +59,7 @@ final class ListeningMode: NSObject {
     }
 
     private func start() {
-        guard !running else { return }
+        guard !running, !BluetoothAccess.waiting else { return }
         running = true
         connectNote = IOBluetoothDevice.register(forConnectNotifications: self, selector: #selector(connected(_:device:)))
         // The connect notification also fires for devices already connected.
@@ -119,7 +119,7 @@ final class ListeningMode: NSObject {
         // Don't knock the connect card (battery + volume) off mid-show.
         if NotchState.shared.toast?.card == true { return }
         Toasts.shared.show(title: m.title, subtitle: name, icon: "device:" + m.symbol,
-                           sound: nil, badge: nil, hold: 2.2)
+                           sound: nil, badge: nil, hold: 2.2, key: "listening")
     }
 
     // MARK: Detection (the one place that touches private API)

@@ -86,7 +86,7 @@ struct SettingsPanel: View {
                 .font(.system(size: 11.5))
                 .foregroundColor(.ink.opacity(0.92))
             Spacer()
-            Toggle("", isOn: value)
+            Toggle(title, isOn: value)
                 .toggleStyle(IslandSwitchStyle())
                 .labelsHidden()
         }
@@ -100,8 +100,12 @@ final class HUDStatus: ObservableObject {
     static let shared = HUDStatus()
     @Published var trusted = AXIsProcessTrusted()
     private init() {
-        NotificationCenter.default.addObserver(forName: .systemHUDChanged, object: nil, queue: .main) { [weak self] _ in
-            self?.trusted = AXIsProcessTrusted()
+        // Coming back from System Settings counts too: with the volume pill off nothing else looks.
+        for n in [.systemHUDChanged, NSApplication.didBecomeActiveNotification] {
+            NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in
+                let now = AXIsProcessTrusted()
+                if self?.trusted != now { self?.trusted = now }
+            }
         }
     }
 }
