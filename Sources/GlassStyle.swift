@@ -71,93 +71,53 @@ struct SwapModifier: ViewModifier {
     }
 }
 
-// MARK: - Dark liquid glass
+// MARK: - Type, greys and fills
+//
+// The whole app is drawn from this: four text sizes, three strengths of ink
+// and two flat fills, straight on black like the iPhone's Dynamic Island.
+// No bevels, sheens, strokes or tinted boxes. Colour is only ever content:
+// album art, a calendar's colour, battery state, the green of a switch.
 
-// A charcoal-glass look built from plain fills and gradient strokes only —
-// NO backdrop materials (they go see-through on this transparent panel) and
-// no see-through; everything stays dark. Layers, bottom to top:
-//   body tint → top sheen → inner bottom glow (light bouncing back up) →
-//   two-tone rim (bright top edge, faint lower edge) → soft drop shadow.
+extension Font {
+    static let islandHero = Font.system(size: 22, weight: .semibold)       // the day, the temperature
+    static let islandTitle = Font.system(size: 15, weight: .semibold)      // a song, an event
+    static let islandBody = Font.system(size: 13)
+    static let islandLabel = Font.system(size: 13, weight: .medium)        // rows, buttons
+    static let islandCaption = Font.system(size: 11, weight: .medium)      // times, file names; never smaller
+}
+
+extension ShapeStyle where Self == Color {
+    /// Supporting text (7:1 on black).
+    static var ink2: Color { Color.ink.opacity(0.62) }
+    /// Resting: tabs that aren't open, the gear, lyrics still to come (5:1).
+    static var ink3: Color { Color.ink.opacity(0.5) }
+    /// Ground of a button, a drop zone or a group of rows.
+    static var fill: Color { Color.ink.opacity(0.12) }
+    /// Solid ground of something that opens over other content.
+    static var menu: Color { Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .aqua ? .white : NSColor(white: 0.14, alpha: 1) }) }
+    /// Empty part of a bar.
+    static var track: Color { Color.ink.opacity(0.24) }
+}
+
 extension View {
-    func darkGlass<S: InsettableShape>(_ shape: S, intensity: CGFloat = 1) -> some View {
-        modifier(DarkGlassModifier(shape: shape, intensity: intensity))
-    }
+    /// Groups rows on a flat, slightly raised ground (white in the Light look).
+    func card(radius: CGFloat = 14) -> some View { modifier(CardModifier(radius: radius)) }
 
-    /// A barely-there dark card for grouping rows (iOS inset-grouped, but black).
-    func glassCard(radius: CGFloat = 14) -> some View {
-        modifier(GlassCardModifier(radius: radius))
-    }
-}
-
-// In the Light look the same layers flip: a faint grey body, a white sheen
-// and a soft dark rim, so chips still read as raised glass on white.
-struct DarkGlassModifier<S: InsettableShape>: ViewModifier {
-    let shape: S
-    let intensity: CGFloat
-    @Environment(\.colorScheme) private var scheme
-
-    func body(content: Content) -> some View {
-        let light = scheme == .light
-        let hi: Color = light ? .black : .white     // tint + rim colour
-        let k = intensity * (light ? 0.6 : 1)
-        return content.background(
-            ZStack {
-                shape.fill(hi.opacity((light ? 0.05 : 0.075) * intensity))
-                shape.fill(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .white.opacity((light ? 0.7 : 0.17) * intensity), location: 0),
-                            .init(color: .white.opacity((light ? 0.2 : 0.035) * intensity), location: 0.42),
-                            .init(color: .clear, location: 0.7),
-                            .init(color: .white.opacity(0.05 * intensity), location: 1),
-                        ],
-                        startPoint: .top, endPoint: .bottom
-                    )
-                )
-            }
-        )
-        .overlay(
-            shape.strokeBorder(
-                LinearGradient(
-                    stops: light ? [
-                        .init(color: hi.opacity(0.1 * k), location: 0),
-                        .init(color: hi.opacity(0.14 * k), location: 1),
-                    ] : [
-                        .init(color: hi.opacity(0.42 * k), location: 0),
-                        .init(color: hi.opacity(0.09 * k), location: 0.45),
-                        .init(color: hi.opacity(0.04 * k), location: 0.75),
-                        .init(color: hi.opacity(0.14 * k), location: 1),
-                    ],
-                    startPoint: .top, endPoint: .bottom
-                ),
-                lineWidth: 0.8
-            )
-        )
-        .shadow(color: .black.opacity((light ? 0.1 : 0.4) * intensity), radius: 6, x: 0, y: 3)
+    /// Fades the bottom of a scrolling list, so rows don't end in a hard cut.
+    func fadesOut(_ height: CGFloat = 18) -> some View {
+        mask(VStack(spacing: 0) {
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: height)
+        })
     }
 }
 
-struct GlassCardModifier: ViewModifier {
+private struct CardModifier: ViewModifier {
     let radius: CGFloat
     @Environment(\.colorScheme) private var scheme
-
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let light = scheme == .light
-        return content.background(
-            ZStack {
-                shape.fill(light ? Color.white : Color.white.opacity(0.045))
-                shape.fill(LinearGradient(colors: [.white.opacity(0.04), .clear],
-                                          startPoint: .top, endPoint: .center))
-            }
-        )
-        .overlay(
-            shape.strokeBorder(
-                LinearGradient(colors: light ? [.black.opacity(0.07), .black.opacity(0.1)]
-                                             : [.white.opacity(0.16), .white.opacity(0.04)],
-                               startPoint: .top, endPoint: .bottom),
-                lineWidth: 0.7)
-        )
+        content.background(RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .fill(scheme == .light ? Color.white : Color.white.opacity(0.09)))
     }
 }
 
@@ -205,24 +165,37 @@ enum Haptics {
 
 // MARK: - Buttons
 
-/// Press feedback that feels physical: squish + brighten, springs back.
+/// Brightens under the pointer (to the eye only, never a tick), squishes
+/// while pressed, springs back.
 struct PressStyle: ButtonStyle {
     var scale: CGFloat = 0.86
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? scale : 1)
-            .brightness(configuration.isPressed ? 0.12 : 0)
-            .animation(NotchMotion.press, value: configuration.isPressed)
-            // Every button in the island uses this style, so this one spot
-            // gives all of them the click confirmation — on RELEASE.
-            .onChange(of: configuration.isPressed) { was, now in
-                if was && !now { Haptics.confirm() }
-            }
+    func makeBody(configuration: Configuration) -> some View { Pressable(configuration: configuration, scale: scale) }
+
+    private struct Pressable: View {
+        let configuration: Configuration
+        let scale: CGFloat
+        @State private var hovering = false
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.colorScheme) private var scheme
+
+        var body: some View {
+            configuration.label
+                .scaleEffect(configuration.isPressed && !NotchMotion.reduced ? scale : 1)
+                .brightness(enabled && (hovering || configuration.isPressed) ? (scheme == .light ? -0.12 : 0.18) : 0)
+                .animation(NotchMotion.press, value: configuration.isPressed)
+                .animation(.easeOut(duration: 0.12), value: hovering)
+                .onHover { hovering = $0 }
+                // Every button in the island uses this style, so this one spot
+                // gives all of them the click confirmation — on RELEASE.
+                .onChange(of: configuration.isPressed) { was, now in
+                    if was && !now { Haptics.confirm() }
+                }
+        }
     }
 }
 
-/// Small glass capsule button ("Check for Updates", "Clear", …).
-struct GlassPillButton: View {
+/// Small capsule button ("Join", "Allow", "Undo"…).
+struct PillButton: View {
     let title: String
     var symbol: String? = nil
     var prominent = false
@@ -231,24 +204,39 @@ struct GlassPillButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                if let symbol { Image(systemName: symbol).font(.system(size: 9.5, weight: .bold)) }
-                Text(title).font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                if let symbol { Image(systemName: symbol).font(.system(size: 11, weight: .semibold)) }
+                Text(title).font(.islandLabel)
             }
-            .foregroundColor(prominent ? .inkInverse : .ink.opacity(0.92))
-            .padding(.horizontal, 11).padding(.vertical, 5.5)
-            .background(prominent ? Capsule().fill(Color.ink) : nil)
-            .modifier(OptionalGlass(on: !prominent))
+            .foregroundColor(prominent ? .inkInverse : .ink)
+            .padding(.horizontal, 13).frame(height: 26)
+            .background(Capsule().fill(prominent ? Color.ink : Color.fill))
             .contentShape(Capsule())
         }
-        .buttonStyle(PressStyle(scale: 0.93))
+        .buttonStyle(PressStyle(scale: 0.94))
     }
 }
 
-private struct OptionalGlass: ViewModifier {
-    let on: Bool
-    func body(content: Content) -> some View {
-        if on { content.darkGlass(Capsule(), intensity: 0.85) } else { content }
+/// Glyph, one line, maybe a button: an empty tab, or one that needs access.
+struct EmptyState<Action: View>: View {
+    let symbol: String
+    let title: String
+    @ViewBuilder var action: Action
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 24, weight: .regular))
+                .foregroundColor(.ink3)
+                .accessibilityHidden(true)
+            Text(title).font(.islandLabel).foregroundColor(.ink2)
+                .multilineTextAlignment(.center)
+            action
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+}
+extension EmptyState where Action == EmptyView {
+    init(symbol: String, title: String) { self.init(symbol: symbol, title: title) { EmptyView() } }
 }
 
 // MARK: - iOS switch
@@ -260,14 +248,13 @@ struct IslandSwitchStyle: ToggleStyle {
         let on = configuration.isOn
         return ZStack(alignment: on ? .trailing : .leading) {
             Capsule()
-                .fill(on ? Color(red: 0.2, green: 0.78, blue: 0.35) : Color.ink.opacity(0.14))
-                .overlay(Capsule().strokeBorder(Color.ink.opacity(on ? 0.12 : 0.08), lineWidth: 0.6))
+                .fill(on ? Color(red: 0.19, green: 0.82, blue: 0.35) : Color.track)
             Circle()
                 .fill(Color.white)
-                .shadow(color: .black.opacity(0.35), radius: 1.5, x: 0, y: 1)
+                .shadow(color: .black.opacity(0.2), radius: 1, x: 0, y: 0.5)
                 .padding(2)
         }
-        .frame(width: 34, height: 20)
+        .frame(width: 38, height: 22)
         .contentShape(Capsule())
         .onTapGesture {        // fires on release
             Haptics.confirm()

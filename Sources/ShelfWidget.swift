@@ -323,29 +323,21 @@ struct ShelfPanel: View {
             .frame(width: 92)
             TrayBox(controller: controller)
         }
-        .padding(.vertical, 2)
-        .background(Theme.panelFill)
     }
 }
 
-/// Shared chrome for both drop boxes: faint fill, dashed rim at rest, solid
-/// bright rim + lift when a drag is over it.
+/// Shared ground of the drop boxes: flat, brighter with a drag over the
+/// panel, and rimmed when it's over this box.
 private struct DropBox: ViewModifier {
     let dragging: Bool      // a file drag is over the panel
     let targeted: Bool      // …and over THIS box
-    let dashed: Bool
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         return content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(shape.fill(Color.ink.opacity(targeted ? 0.1 : (dragging ? 0.05 : 0.035))))
-            .overlay(
-                shape.strokeBorder(
-                    Color.ink.opacity(targeted ? 0.55 : (dragging ? 0.22 : 0.12)),
-                    style: StrokeStyle(lineWidth: targeted ? 1.5 : 1,
-                                       dash: (dashed && !targeted) ? [5, 4] : []))
-            )
-            .scaleEffect(targeted && !NotchMotion.reduced ? 1.03 : 1)
+            .background(shape.fill(Color.ink.opacity(targeted ? 0.2 : (dragging ? 0.14 : 0.09))))
+            .overlay(shape.strokeBorder(Color.ink.opacity(targeted ? 0.9 : 0), lineWidth: 2))
+            .scaleEffect(targeted && !NotchMotion.reduced ? 1.02 : 1)
             .animation(NotchMotion.nudge, value: targeted)
             .animation(NotchMotion.nudge, value: dragging)
     }
@@ -364,24 +356,16 @@ private struct AirDropBox: View {
         } label: {
             VStack(spacing: compact ? 4 : 8) {
                 ZStack {
-                    Circle()
-                        .fill(LinearGradient(colors: [Color(red: 0.25, green: 0.62, blue: 1),
-                                                      Color(red: 0.1, green: 0.42, blue: 0.95)],
-                                             startPoint: .top, endPoint: .bottom))
-                        .opacity(targeted ? 1 : 0.9)
+                    Circle().fill(Color(red: 0.04, green: 0.52, blue: 1))
                     Image(systemName: "dot.radiowaves.left.and.right")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: compact ? 13 : 17, weight: .semibold))
                         .foregroundColor(.white)
                 }
-                .frame(width: compact ? 28 : 38, height: compact ? 28 : 38)
-                .shadow(color: Color.blue.opacity(targeted ? 0.6 : 0.25), radius: targeted ? 10 : 5)
-                .scaleEffect(targeted ? 1.1 : 1)
-                Text("AirDrop")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.ink.opacity(targeted ? 1 : 0.75))
+                .frame(width: compact ? 28 : 40, height: compact ? 28 : 40)
+                Text("AirDrop").font(compact ? .islandCaption : .islandLabel).foregroundColor(.ink)
             }
-            .modifier(DropBox(dragging: state.dragActive, targeted: targeted, dashed: true))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .modifier(DropBox(dragging: state.dragActive, targeted: targeted))
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(PressStyle(scale: 0.96))
         .disabled(controller.items.isEmpty && !state.dragActive)
@@ -412,21 +396,21 @@ private struct PhoneBox: View {
         } label: {
             VStack(spacing: 4) {
                 ZStack {
-                    Circle().fill(Color.ink.opacity(targeted ? 0.22 : 0.1))
+                    Circle().fill(Color.fill)
                     Image(systemName: busy ? "arrow.up.circle" : "iphone")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(.ink.opacity(targeted ? 1 : 0.85))
+                        .foregroundColor(.ink)
                 }
                 .frame(width: 28, height: 28)
                 .scaleEffect(targeted ? 1.1 : 1)
                 Text(peer.name)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundColor(.ink.opacity(targeted ? 1 : 0.75))
+                    .font(.islandCaption)
+                    .foregroundColor(.ink)
                     .lineLimit(1).truncationMode(.middle)
                     .padding(.horizontal, 6)
             }
-            .modifier(DropBox(dragging: state.dragActive, targeted: targeted, dashed: true))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .modifier(DropBox(dragging: state.dragActive, targeted: targeted))
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(PressStyle(scale: 0.96))
         .disabled(controller.items.isEmpty && !state.dragActive)
@@ -454,20 +438,13 @@ private struct TrayBox: View {
                     footer
                 }
             } else if controller.items.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: targeted ? "arrow.down.doc.fill" : "tray.fill")
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundColor(.ink.opacity(targeted ? 0.95 : 0.4))
-                        .scaleEffect(targeted ? 1.12 : 1)
-                        .offset(y: targeted ? 3 : 0)
-                    Text(targeted ? "Drop to add" : "Files Tray")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.ink.opacity(targeted ? 0.95 : 0.7))
-                    if !targeted {
-                        Text("Drag files here to keep them handy")
-                            .font(.system(size: 9.5))
-                            .foregroundColor(.ink.opacity(0.35))
-                    }
+                VStack(spacing: 10) {
+                    Image(systemName: targeted ? "tray.and.arrow.down.fill" : "tray.and.arrow.down")
+                        .font(.system(size: 24, weight: .regular))
+                        .foregroundColor(targeted ? .ink : .ink3)
+                    Text(targeted ? "Drop to keep here" : "Drag files here")
+                        .font(.islandLabel)
+                        .foregroundColor(targeted ? .ink : .ink2)
                 }
                 .animation(NotchMotion.nudge, value: targeted)
             } else {
@@ -488,8 +465,7 @@ private struct TrayBox: View {
                 }
             }
         }
-        .modifier(DropBox(dragging: state.dragActive, targeted: targeted,
-                          dashed: controller.items.isEmpty))
+        .modifier(DropBox(dragging: state.dragActive, targeted: targeted))
     }
 
     private var footer: some View {
@@ -506,10 +482,10 @@ private struct TrayBox: View {
                     .accessibilityLabel("Undo clearing the tray")
             }
         }
-        .font(.system(size: 9.5, weight: .semibold))
-        .foregroundColor(.ink.opacity(0.4))
-        .padding(.horizontal, 12)
-        .padding(.bottom, 7)
+        .font(.islandCaption)
+        .foregroundColor(.ink2)
+        .padding(.horizontal, 14)
+        .padding(.bottom, 9)
     }
 
     // Two rows once the tray is roomy (NotchNook's default grid height), one
@@ -525,7 +501,7 @@ private struct TrayBox: View {
 private final class HoverBox: ObservableObject { @Published var on = false }
 
 private struct TrayFileView: View {
-    static let height: CGFloat = 86
+    static let height: CGFloat = 84
     let item: ShelfItem
     let thumb: NSImage?
     @ObservedObject var controller: ShelfController
@@ -540,7 +516,6 @@ private struct TrayFileView: View {
                     if let thumb {
                         Image(nsImage: thumb).resizable().interpolation(.high)
                             .aspectRatio(contentMode: .fit)
-                            .shadow(color: .black.opacity(0.45), radius: 3, y: 2)
                     } else {
                         Color.clear
                     }
@@ -551,12 +526,10 @@ private struct TrayFileView: View {
                 if hover.on {
                     Button { controller.remove(item) } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 7, weight: .heavy))
-                            .foregroundColor(.white)
-                            .frame(width: 16, height: 16)
-                            .background(Circle().fill(Color(white: 0.2)))
-                            .overlay(Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.6))
-                            .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundColor(.black)
+                            .frame(width: 20, height: 20)
+                            .background(Circle().fill(Color.white))
                     }
                     .buttonStyle(PressStyle())
                     .accessibilityLabel("Remove \(item.name)")
@@ -564,12 +537,11 @@ private struct TrayFileView: View {
                 }
             }
             Text(item.name)
-                .font(.system(size: 9.5, weight: .medium))
-                .foregroundColor(.ink.opacity(0.85))
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
+                .font(.islandCaption)
+                .foregroundColor(.ink)
+                .lineLimit(1)
                 .truncationMode(.middle)
-                .frame(width: 70, height: 24, alignment: .top)
+                .frame(width: 72)
                 // The remove button only exists while the pointer is over the tile.
                 .accessibilityAction(named: "Open") { controller.open(item) }
                 .accessibilityAction(named: "Remove \(item.name)") { controller.remove(item) }

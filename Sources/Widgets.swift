@@ -19,8 +19,8 @@ enum WidgetKind: String, CaseIterable, Identifiable {
         case .settings: return true
         }
     }
-    /// Where to land when the wanted tab is off.
-    static var firstOn: WidgetKind { tabs.first(where: \.isOn) ?? .settings }
+    /// Where to land when the wanted tab is off. Never the Mirror by itself.
+    static var firstOn: WidgetKind { tabs.first { $0.isOn && $0 != .mirror } ?? .settings }
 
     case mirror
     case music

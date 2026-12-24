@@ -303,12 +303,11 @@ struct OnboardingView: View {
                 .accessibilityHidden(true)
             VStack(spacing: 5) {
                 Text("Set Up My Notch")
-                    .font(.system(size: 21, weight: .semibold))
-                    .tracking(-0.3)
+                    .font(.islandHero)
                     .accessibilityAddTraits(.isHeader)
                 Text("Rest the pointer on the notch to peek, click to open.\nKeep what you'll use; change it any time in Settings.")
-                    .font(.system(size: 12.5))
-                    .foregroundColor(.ink.opacity(0.6))
+                    .font(.islandBody)
+                    .foregroundColor(.ink2)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -335,12 +334,12 @@ struct OnboardingView: View {
         HStack {
             Button("All Settings\u{2026}") { Onboarding.shared.finishOpeningSettings() }
                 .buttonStyle(PressStyle(scale: 0.95))
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(.ink.opacity(0.6))
+                .font(.islandLabel)
+                .foregroundColor(.ink2)
             Spacer()
             Button(action: onFinish) {
                 Text("Done")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.inkInverse)
                     .padding(.horizontal, 20).frame(height: 28)
                     .background(Capsule().fill(Color.ink))
@@ -365,30 +364,30 @@ private struct FeatureList: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            row("Music", "What's playing, beside the notch", "music.note", .pink, $prefs.musicIsland, needs: .automation)
+            row("Music", "What's playing, beside the notch", "music.note", $prefs.musicIsland, needs: .automation)
             line
-            row("Moving Bars", "Follow the sound. Never recorded.", "waveform", .orange, $prefs.realVisualizer, needs: .audio)
+            row("Moving Bars", "Follow the sound. Never recorded.", "waveform", $prefs.realVisualizer, needs: .audio)
             line
-            row("Volume & Brightness", "In the notch instead of macOS's pop-ups", "speaker.wave.2.fill", .purple, $prefs.systemHUD, needs: .accessibility)
+            row("Volume & Brightness", "In the notch instead of macOS's pop-ups", "speaker.wave.2.fill", $prefs.systemHUD, needs: .accessibility)
             line
-            row("Notifications", "Other apps' banners drop from the notch", "bell.badge.fill", .red, $prefs.notificationsInNotch, needs: .accessibility)
+            row("Notifications", "Other apps' banners drop from the notch", "bell.fill", $prefs.notificationsInNotch, needs: .accessibility)
             line
-            row("Device Alerts", "Chargers, USB, Wi-Fi, Bluetooth", "bolt.fill", .green, $prefs.deviceAlerts, needs: .bluetooth)
+            row("Device Alerts", "Chargers, USB, Wi-Fi, Bluetooth", "bolt.fill", $prefs.deviceAlerts, needs: .bluetooth)
             line
-            row("Calendar", "Today's events", "calendar", .red, $prefs.calendarTab, needs: .calendar)
+            row("Calendar", "Today's events", "calendar", $prefs.calendarTab, needs: .calendar)
             line
-            row("Weather", "Where you are, in the Calendar tab", "cloud.sun.fill", .blue, $prefs.weather, needs: .location)
+            row("Weather", "Where you are, in the Calendar tab", "cloud.sun.fill", $prefs.weather, needs: .location)
             line
-            row("Mirror", "Your camera, for a quick look", "camera.fill", .gray, $prefs.mirrorTab, needs: .camera)
+            row("Mirror", "Your camera, for a quick look", "camera.fill", $prefs.mirrorTab, needs: .camera)
             line
-            row("File Tray", "Drag files to the notch to hold them", "tray.full.fill", .indigo, $prefs.shelfTab)
+            row("File Tray", "Drag files to the notch to hold them", "tray.full.fill", $prefs.shelfTab)
         }
         .modifier(ListCard())
         VStack(spacing: 0) {
             if HookInstaller.claudePresent || HookInstaller.codexPresent {
-                row("Claude & Codex", hookMessage ?? "A pop-up when a task finishes", "sparkles", .brown, agents) {
+                row("Claude & Codex", hookMessage ?? "A pop-up when a task finishes", "sparkles", agents) {
                     if !hooksReady {
-                        GlassPillButton(title: "Set Up") {
+                        PillButton(title: "Set Up") {
                             let message = HookInstaller.install()
                             hooksReady = HookInstaller.allInstalled
                             hookMessage = hooksReady ? nil : message
@@ -400,9 +399,9 @@ private struct FeatureList: View {
             }
             // These two ask macOS the moment they're switched on (local network, Downloads folder).
             row("Portal", prefs.portal ? "Type \(portal.pairCode) in Portal on your iPhone or PC"
-                                       : "Send files here from your iPhone or PC", "iphone.radiowaves.left.and.right", .cyan, $prefs.portal)
+                                       : "Send files here from your iPhone or PC", "iphone.radiowaves.left.and.right", $prefs.portal)
             line
-            row("AirDrop Landing", "Animates files AirDropped to this Mac", "arrow.down.circle.fill", .blue, $prefs.airDropLanding)
+            row("AirDrop Landing", "Animates files AirDropped to this Mac", "arrow.down.circle.fill", $prefs.airDropLanding)
         }
         .modifier(ListCard())
     }
@@ -413,37 +412,40 @@ private struct FeatureList: View {
     }
 
     private var line: some View {
-        Rectangle().fill(Color.ink.opacity(0.08)).frame(height: 0.5).padding(.leading, 38)
+        Rectangle().fill(Color.ink.opacity(0.08)).frame(height: 0.5).padding(.leading, 36)
     }
 
     /// Allow shows only while the feature is on and still needs it.
-    private func row(_ title: String, _ caption: String, _ symbol: String, _ color: Color,
+    private func row(_ title: String, _ caption: String, _ symbol: String,
                      _ value: Binding<Bool>, needs p: Permission) -> some View {
-        row(title, caption, symbol, color, value) {
+        row(title, caption, symbol, value) {
             if value.wrappedValue {
                 switch permissions.states[p] ?? .unknown {
                 case .granted: EmptyView()
                 case .denied:
-                    GlassPillButton(title: "Allow\u{2026}") { permissions.request(p) }
+                    PillButton(title: "Allow\u{2026}") { permissions.request(p) }
                         .help("Turned off in System Settings")
                         .accessibilityLabel("Allow \(title) in System Settings")
                 case .unknown:
-                    GlassPillButton(title: "Allow") { permissions.request(p) }
+                    PillButton(title: "Allow") { permissions.request(p) }
                         .accessibilityLabel("Allow \(title)")
                 }
             }
         }
     }
 
-    private func row<Extra: View>(_ title: String, _ caption: String, _ symbol: String, _ color: Color, _ value: Binding<Bool>,
+    private func row<Extra: View>(_ title: String, _ caption: String, _ symbol: String, _ value: Binding<Bool>,
                                   @ViewBuilder extra: () -> Extra = { EmptyView() }) -> some View {
         HStack(spacing: 12) {
-            Tile(symbol: symbol, color: color)
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .medium))
+                .frame(width: 24)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 12.5, weight: .medium))
+                Text(title).font(.islandLabel)
                 Text(caption)
-                    .font(.system(size: 10.5))
-                    .foregroundColor(.ink.opacity(0.55))
+                    .font(.system(size: 11))
+                    .foregroundColor(.ink2)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 6)
@@ -458,24 +460,6 @@ private struct FeatureList: View {
 
 private struct ListCard: ViewModifier {
     func body(content: Content) -> some View {
-        content.padding(.horizontal, 12).padding(.vertical, 2).glassCard()
-    }
-}
-
-/// Coloured squircle, like the Settings panel's icon tiles.
-private struct Tile: View {
-    let symbol: String
-    let color: Color
-    var size: CGFloat = 26
-    var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
-            .fill(LinearGradient(colors: [color, color.opacity(0.78)], startPoint: .top, endPoint: .bottom))
-            .overlay(RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
-            .frame(width: size, height: size)
-            .overlay(Image(systemName: symbol)
-                .font(.system(size: size * 0.46, weight: .semibold))
-                .foregroundColor(.white))
-            .accessibilityHidden(true)
+        content.padding(.horizontal, 14).padding(.vertical, 2).card()
     }
 }

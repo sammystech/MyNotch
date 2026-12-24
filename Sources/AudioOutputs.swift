@@ -157,24 +157,22 @@ struct AudioOutputPicker: View {
     @State private var open = false
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
+        VStack(alignment: .trailing, spacing: 0) {
+            if open {
+                list
+                    .transition(NotchMotion.reduced ? .opacity
+                                : .scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .opacity))
+            }
             Button { withAnimation(NotchMotion.nudge) { open.toggle() } } label: {
                 Image(systemName: "airplayaudio")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.ink.opacity(open ? 1 : 0.55))
-                    .frame(width: 24, height: 22)
-                    .background { if open { Circle().fill(Color.clear).darkGlass(Circle(), intensity: 0.8) } }
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(open ? .ink : .ink2)
+                    .frame(width: 32, height: 38, alignment: .trailing)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressStyle(scale: 0.88))
             .help("Audio Output")
             .accessibilityLabel("Audio Output")
-
-            if open {
-                list
-                    .transition(NotchMotion.reduced ? .opacity
-                                : .scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity))
-            }
         }
         .onAppear { outputs.start() }
     }
@@ -190,19 +188,19 @@ struct AudioOutputPicker: View {
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: d.symbol)
-                                .font(.system(size: 11, weight: .medium))
+                                .font(.system(size: 13, weight: .medium))
                                 .symbolRenderingMode(.hierarchical)
                                 .frame(width: 18)
                             Text(d.name)
-                                .font(.system(size: 11, weight: d.isDefault ? .semibold : .regular))
+                                .font(d.isDefault ? .islandLabel : .islandBody)
                                 .lineLimit(1)
                             Spacer(minLength: 4)
                             if d.isDefault {
                                 Image(systemName: "checkmark")
-                                    .font(.system(size: 9, weight: .bold))
+                                    .font(.system(size: 11, weight: .bold))
                             }
                         }
-                        .foregroundColor(.ink.opacity(d.isDefault ? 1 : 0.8))
+                        .foregroundColor(.ink)
                         .padding(.horizontal, 10).padding(.vertical, 6)
                         .contentShape(Rectangle())
                     }
@@ -210,18 +208,16 @@ struct AudioOutputPicker: View {
                     .accessibilityAddTraits(d.isDefault ? .isSelected : [])
                 }
                 if outputs.devices.isEmpty {
-                    Text("No outputs").font(.system(size: 11)).foregroundColor(.ink.opacity(0.5))
+                    Text("No outputs").font(.islandBody).foregroundColor(.ink2)
                         .padding(8)
                 }
             }
             .padding(.vertical, 3)
         }
-        .frame(width: 200)
-        .frame(maxHeight: 128)
+        .frame(width: 220)
+        .frame(maxHeight: 106)
         .fixedSize(horizontal: false, vertical: true)
-        .background(ThemedPanelFill(shape: shape))
-        .glassCard(radius: 12)
+        .background(shape.fill(Color.menu))
         .clipShape(shape)
-        .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
     }
 }

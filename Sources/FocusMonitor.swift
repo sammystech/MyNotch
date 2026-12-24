@@ -134,9 +134,10 @@ struct FocusBadge: View {
     var body: some View {
         if let m = focus.active {
             Image(systemName: m.symbol)
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundColor(Color(hex: m.tintHex))
-                .frame(width: 26, height: 18)
+                .frame(width: 28, height: 22)
+                .padding(.trailing, -7)
                 .help("\(m.name) is on")
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
         }

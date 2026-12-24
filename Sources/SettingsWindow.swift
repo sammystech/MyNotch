@@ -1,7 +1,6 @@
 import SwiftUI
 import AppKit
 import Combine
-import Collaboration
 
 // MARK: - Sections
 
@@ -13,30 +12,27 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return "General"
-        case .media: return "Media"
+        case .media: return "Music"
         case .lockScreen: return "Lock Screen"
-        case .sensory: return "Sensory"
-        case .battery: return "Battery & Devices"
+        case .sensory: return "Volume & Haptics"
+        case .battery: return "Devices"
         case .focus: return "Focus"
         case .weather: return "Weather"
         case .notifications: return "Notifications"
         case .portal: return "Portal"
-        case .shelf: return "Shelf"
+        case .shelf: return "Tray"
         case .about: return "About"
         }
     }
 
-    /// Shorter label for the sidebar, where the full title would truncate.
-    var sidebarTitle: String { self == .battery ? "Battery" : title }
-
-    /// Filled glyph for the sidebar tile.
+    /// Sidebar glyph.
     var symbol: String {
         switch self {
         case .general: return "gearshape"
-        case .media: return "play.fill"
+        case .media: return "music.note"
         case .lockScreen: return "lock.fill"
         case .sensory: return "speaker.wave.2.fill"
-        case .battery: return "bolt.fill"
+        case .battery: return "headphones"
         case .focus: return "moon.fill"
         case .weather: return "cloud.fill"
         case .notifications: return "bell.fill"
@@ -46,30 +42,12 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Outline glyph beside the page title.
-    var headerSymbol: String {
-        switch self {
-        case .general: return "gearshape"
-        case .media: return "play"
-        case .lockScreen: return "lock"
-        case .sensory: return "speaker.wave.2"
-        case .battery: return "bolt"
-        case .focus: return "moon"
-        case .weather: return "cloud"
-        case .notifications: return "bell"
-        case .portal: return "laptopcomputer.and.iphone"
-        case .shelf: return "tray.full"
-        case .about: return "info.circle"
-        }
-    }
-
-    /// Sidebar groups: (header, sections). General sits on its own at the top.
-    static let groups: [(String?, [SettingsSection])] = [
-        (nil, [.general]),
-        ("Music", [.media, .lockScreen]),
-        ("Notch", [.sensory, .battery, .focus, .weather, .notifications]),
-        ("Extras", [.portal, .shelf]),
-        ("My Notch", [.about]),
+    /// Sidebar groups, separated by a gap.
+    static let groups: [[SettingsSection]] = [
+        [.general, .notifications, .sensory, .battery],
+        [.media, .lockScreen, .weather, .focus, .shelf],
+        [.portal],
+        [.about],
     ]
 
     /// Row titles in this section, for the sidebar search (keep in step with the views below).
@@ -131,23 +109,25 @@ final class SettingsModel: ObservableObject {
 
 /// Flat greys sampled from the reference design; Light is the same layout inverted.
 struct SettingsPalette {
-    let window, sidebar, divider, field, selection, tile, tileBorder: Color
-    let card, cardBorder, separator, trackOff, trackOn, capsule, capsuleBorder: Color
-    let text, groupHeader, label, footnote, subtitle, glyph: Color
+    let window, sidebar, divider, field, selection: Color
+    let card, separator, trackOff, trackOn, capsule: Color
+    let text, label, footnote, subtitle, glyph: Color
 
-    private static func g(_ v: Double) -> Color { Color(.sRGB, red: v / 255, green: (v - 2) / 255, blue: (v - 2) / 255) }
-
+    // The same black as the notch; groups sit on Apple's dark grey (#1C1C1E).
     static let dark = SettingsPalette(
-        window: g(50), sidebar: g(52), divider: g(70), field: g(64), selection: g(70), tile: g(64), tileBorder: g(87),
-        card: g(60), cardBorder: g(84), separator: g(74), trackOff: g(80), trackOn: g(104), capsule: g(76), capsuleBorder: g(101),
-        text: Color(white: 0.96), groupHeader: g(98), label: g(135), footnote: g(135), subtitle: g(155), glyph: .white)
+        window: .black, sidebar: .black, divider: Color(white: 0.14), field: Color(white: 0.12), selection: Color(white: 0.18),
+        card: Color(white: 0.11), separator: Color(white: 0.2),
+        trackOff: Color(white: 0.24), trackOn: Color(red: 0.19, green: 0.82, blue: 0.35),
+        capsule: Color(white: 0.2),
+        text: .white, label: Color(white: 0.6), footnote: Color(white: 0.6),
+        subtitle: Color(white: 0.6), glyph: .white)
 
     static let light = SettingsPalette(
         window: Color(white: 0.955), sidebar: Color(white: 0.94), divider: Color(white: 0.85), field: Color(white: 0.885),
-        selection: Color(white: 0.875), tile: .white, tileBorder: Color(white: 0.84),
-        card: .white, cardBorder: Color(white: 0.86), separator: Color(white: 0.89), trackOff: Color(white: 0.84),
-        trackOn: Color(white: 0.20), capsule: Color(white: 0.95), capsuleBorder: Color(white: 0.82),
-        text: Color(white: 0.1), groupHeader: Color(white: 0.55), label: Color(white: 0.46), footnote: Color(white: 0.46),
+        selection: Color(white: 0.875),
+        card: .white, separator: Color(white: 0.89), trackOff: Color(white: 0.84),
+        trackOn: Color(red: 0.2, green: 0.78, blue: 0.35), capsule: Color(white: 0.92),
+        text: Color(white: 0.1), label: Color(white: 0.46), footnote: Color(white: 0.46),
         subtitle: Color(white: 0.42), glyph: Color(white: 0.15))
 
     static func of(_ scheme: ColorScheme) -> SettingsPalette { scheme == .light ? light : dark }
@@ -164,8 +144,8 @@ private struct PaletteReader<Content: View>: View {
 /// The one Settings window (menu bar "Settings…", the notch's gear card, end of setup).
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     static let shared = SettingsWindowController()
-    static let size = CGSize(width: 600, height: 870)
-    static let minSize = CGSize(width: 560, height: 640)
+    static let size = CGSize(width: 680, height: 640)
+    static let minSize = CGSize(width: 600, height: 480)
 
     private var window: NSWindow?
     private let model = SettingsModel()
@@ -184,7 +164,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         }
         let w = Self.makeWindow(model: model, look: Theme.shared.look)
         w.center()
-        w.setFrameAutosaveName("MyNotchSettings2")
+        w.setFrameAutosaveName("MyNotchSettings3")
         w.delegate = self
         lookSub = Theme.shared.$look.receive(on: DispatchQueue.main).sink { [weak w] look in
             if let w { Self.applyLook(look, to: w) }
@@ -330,7 +310,7 @@ private final class SettingsNSWindow: NSWindow {
 // MARK: - Root
 
 struct SettingsRootView: View {
-    static let sidebarWidth: CGFloat = 178
+    static let sidebarWidth: CGFloat = 196
     @ObservedObject var model: SettingsModel
 
     var body: some View {
@@ -361,21 +341,14 @@ struct SettingsSidebar: View {
     var body: some View {
         PaletteReader { p in
             VStack(alignment: .leading, spacing: 0) {
-                Color.clear.frame(height: 57)   // traffic lights
+                Color.clear.frame(height: 48)   // traffic lights
                 searchField(p)
                 ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 7) {
-                        ForEach(Array(SettingsSection.groups.enumerated()), id: \.offset) { _, group in
-                            let shown = group.1.filter(visible.contains)
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(SettingsSection.groups.enumerated()), id: \.offset) { n, group in
+                            let shown = group.filter(visible.contains)
                             if !shown.isEmpty {
-                                if let header = group.0 {
-                                    Text(header)
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(p.groupHeader)
-                                        .padding(.leading, 10)
-                                        .padding(.top, 14)
-                                        .padding(.bottom, -2)
-                                }
+                                if n > 0 { Color.clear.frame(height: 12) }
                                 ForEach(shown) { item($0, p) }
                             }
                         }
@@ -387,7 +360,7 @@ struct SettingsSidebar: View {
                                 .padding(.top, 20)
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 12)
                     .padding(.top, 11)
                     .padding(.bottom, 16)
                 }
@@ -419,24 +392,27 @@ struct SettingsSidebar: View {
         .padding(.horizontal, 11)
         .frame(height: 30)
         .background(Capsule().fill(p.field))
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 12)
     }
 
     private func item(_ s: SettingsSection, _ p: SettingsPalette) -> some View {
         let on = s == model.selected
         return Button { model.selected = s } label: {
-            HStack(spacing: 8.5) {
-                SettingsTile(symbol: s.symbol)
-                Text(s.sidebarTitle)
+            HStack(spacing: 9) {
+                Image(systemName: s.symbol)
                     .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(p.glyph)
+                    .frame(width: 22)
+                Text(s.title)
+                    .font(.islandLabel)
                     .foregroundStyle(p.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 6.5)
-            .frame(height: 43)
-            .background(RoundedRectangle(cornerRadius: 13, style: .continuous)
+            .padding(.horizontal, 8)
+            .frame(height: 32)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(on ? p.selection : Color.clear))
             .contentShape(Rectangle())
         }
@@ -444,41 +420,21 @@ struct SettingsSidebar: View {
     }
 }
 
-/// Dark rounded-square tile with a hairline border and a white monochrome glyph.
-struct SettingsTile: View {
-    let symbol: String
-    var size: CGFloat = 30
-
-    var body: some View {
-        PaletteReader { p in
-            RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
-                .fill(p.tile)
-                .overlay(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
-                    .strokeBorder(p.tileBorder, lineWidth: 1))
-                .frame(width: size, height: size)
-                .overlay(Image(systemName: symbol)
-                    .font(.system(size: size * 0.45, weight: .semibold))
-                    .foregroundStyle(p.glyph))
-        }
-    }
-}
-
 // MARK: - Controls
 
-/// Wide monochrome switch: a pill knob in a capsule track.
+/// The notch's switch, in the window's colours.
 struct SettingsSwitchStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         PaletteReader { p in
             Capsule()
                 .fill(configuration.isOn ? p.trackOn : p.trackOff)
-                .frame(width: 54, height: 24)
+                .frame(width: 38, height: 22)
                 .overlay(alignment: configuration.isOn ? .trailing : .leading) {
-                    Capsule().fill(Color.white)
-                        .frame(width: 32, height: 20)
-                        .shadow(color: .black.opacity(0.18), radius: 1, y: 0.5)
+                    Circle().fill(Color.white)
+                        .shadow(color: .black.opacity(0.2), radius: 1, y: 0.5)
                         .padding(2)
                 }
-                .animation(.spring(response: 0.25, dampingFraction: 0.8), value: configuration.isOn)
+                .animation(NotchMotion.spring(0.25, 0.8), value: configuration.isOn)
                 .contentShape(Capsule())
                 .onTapGesture { configuration.isOn.toggle() }
                 .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
@@ -502,9 +458,9 @@ struct SettingsMenu: View {
             } label: {
                 HStack(spacing: 8) {
                     Text(options.first { $0.id == selection }?.title ?? selection)
-                        .font(.system(size: 14, weight: .medium))
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.islandBody)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 11, weight: .medium))
                 }
                 .foregroundStyle(p.text)
                 .contentShape(Rectangle())
@@ -527,7 +483,6 @@ struct SettingsCapsuleButtonStyle: ButtonStyle {
                 .padding(.horizontal, 14)
                 .frame(height: 26)
                 .background(Capsule().fill(p.capsule))
-                .overlay(Capsule().strokeBorder(p.capsuleBorder, lineWidth: 0.5))
                 .opacity(configuration.isPressed ? 0.7 : 1)
         }
     }
@@ -558,16 +513,16 @@ struct SettingRow<Control: View>: View {
                             .frame(width: 22)
                     }
                     Text(title)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.islandBody)
                         .foregroundStyle(p.text)
                         .lineLimit(1)
                     Spacer(minLength: 12)
                     control
                 }
                 .opacity(enabled ? 1 : 0.4)
-                .padding(.horizontal, 20)
-                .frame(height: 53)
-                .overlay(alignment: .top) { p.separator.frame(height: 0.5).padding(.horizontal, 20) }
+                .padding(.horizontal, 14)
+                .frame(height: 42)
+                .overlay(alignment: .top) { p.separator.frame(height: 0.5).padding(.leading, 14) }
             }
         }
     }
@@ -593,7 +548,7 @@ private struct ValueText: View {
     var body: some View {
         PaletteReader { p in
             Text(text)
-                .font(mono ? .system(size: 17, weight: .semibold, design: .monospaced) : .system(size: 14))
+                .font(mono ? .system(size: 17, weight: .semibold).monospacedDigit() : .islandBody)
                 .foregroundStyle(mono ? p.text : p.footnote)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -617,25 +572,23 @@ struct SettingsGroup<Content: View>: View {
                 VStack(alignment: .leading, spacing: 9) {
                     if let header {
                         Text(header)
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(.islandLabel)
                             .foregroundStyle(p.label)
-                            .padding(.leading, 20)
+                            .padding(.leading, 14)
                     }
                     VStack(spacing: 0) { content }
                         .padding(.top, -0.5)   // hides the first row's separator
                         .padding(.vertical, 2)
                         .frame(maxWidth: .infinity)
-                        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(p.card))
-                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(p.cardBorder, lineWidth: 0.5))
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .background(p.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     if let footer, query.isEmpty {
                         Text(footer)
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(.system(size: 11))
                             .foregroundStyle(p.footnote)
-                            .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity)
-                            .padding(.horizontal, 16)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 14)
                     }
                 }
             }
@@ -662,17 +615,12 @@ struct SettingsDetail: View {
 
     private func page(_ p: SettingsPalette) -> some View {
         VStack(alignment: .leading, spacing: 24) {
-            HStack(spacing: 11) {
-                Image(systemName: section.headerSymbol)
-                    .font(.system(size: 22, weight: .regular))
-                    .frame(width: 26)
-                Text(section.title).font(.system(size: 22.5, weight: .bold))
-            }
-            .foregroundStyle(p.text)
-            .padding(.leading, 1)
-            .frame(height: 46)
-            .padding(.top, 46)
-            .padding(.bottom, 6)
+            Text(section.title)
+                .font(.islandHero)
+                .foregroundStyle(p.text)
+                .padding(.leading, 14)
+                .padding(.top, 22)
+                .accessibilityAddTraits(.isHeader)
             content
                 .environment(\.settingsQuery, query)
         }
@@ -709,13 +657,7 @@ private func openPrivacy(_ anchor: String) {
     }
 }
 
-/// The Mac user's account picture and full name.
-private enum MacUser {
-    static let name: String = { let n = NSFullUserName(); return n.isEmpty ? NSUserName() : n }()
-    static let picture: NSImage? = CBIdentity(name: NSUserName(), authority: .default())?.image
-}
-
-/// Centred avatar + name + grey subtitle at the top of a page.
+/// Centred picture + name + grey subtitle at the top of a page.
 private struct ProfileHeader: View {
     @Environment(\.settingsQuery) private var query
     let image: NSImage?
@@ -739,11 +681,11 @@ private struct ProfileHeader: View {
                             }
                         }
                     }
-                    .frame(width: 84, height: 84)
-                    .clipShape(square ? AnyShape(RoundedRectangle(cornerRadius: 19, style: .continuous)) : AnyShape(Circle()))
+                    .frame(width: 64, height: 64)
+                    .clipShape(square ? AnyShape(RoundedRectangle(cornerRadius: 15, style: .continuous)) : AnyShape(Circle()))
                     .padding(.bottom, 11)
                     Text(title)
-                        .font(.system(size: 18, weight: .bold))
+                        .font(.islandTitle)
                         .foregroundStyle(p.text)
                     Text(subtitle)
                         .font(.system(size: 13, weight: .medium))
@@ -762,7 +704,6 @@ private struct GeneralSettings: View {
     @ObservedObject private var prefs = Prefs.shared
 
     var body: some View {
-        ProfileHeader(image: MacUser.picture, title: MacUser.name, subtitle: "My Notch \(appVersion)")
         SettingsGroup(titles: ["Open at Login"]) {
             ToggleRow("Open at Login", isOn: $prefs.launchAtLogin)
         }

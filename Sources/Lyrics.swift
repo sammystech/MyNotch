@@ -395,28 +395,27 @@ private var lyricTransition: AnyTransition {
 struct IslandLyrics: View {
     let np: NowPlaying
     let lyrics: SyncedLyrics
+    /// 1 beside the cover; more when the panel is pulled down.
+    var lines = 1
 
     var body: some View {
         TimelineView(TrackTimeSchedule(np: np, times: lyrics.lineTimes)) { ctx in
             let i = lyrics.index(at: np.position(at: ctx.date) + 0.05)
-            let cur = i.map { lyrics.lines[$0].text }
-            let nextIdx = (i ?? -1) + 1
-            let next = nextIdx < lyrics.lines.count ? lyrics.lines[nextIdx].text : ""
-            VStack(alignment: .leading, spacing: 0) {
-                Text(cur.map { $0.isEmpty ? "♪" : $0 } ?? " ")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundColor(.ink.opacity(cur?.isEmpty == false ? 0.95 : 0.45))
-                Text(next.isEmpty ? " " : next)
-                    .font(.system(size: 10))
-                    .foregroundColor(.ink.opacity(0.34))
+            let first = max(0, i ?? 0)
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(first..<min(first + lines, lyrics.lines.count), id: \.self) { n in
+                    let text = lyrics.lines[n].text
+                    Text(text.isEmpty ? " " : text)
+                        .font(lines > 1 ? .islandTitle : .islandLabel)
+                        .foregroundColor(n == i ? .ink : .ink3)
+                        .transition(lyricTransition)
+                }
             }
             .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .id(i ?? -1)
-            .transition(lyricTransition)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
             .animation(NotchMotion.spring(0.45, 0.9), value: i)
         }
-        .frame(height: 26)
+        .frame(height: lines > 1 ? CGFloat(lines) * 26 : 17, alignment: .top)
         .clipped()
     }
 }

@@ -122,16 +122,11 @@ struct LookPicker: View {
     @Namespace private var ns
 
     var body: some View {
-        HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                .fill(LinearGradient(colors: [Color.indigo, Color.indigo.opacity(0.78)],
-                                     startPoint: .top, endPoint: .bottom))
-                .frame(width: 20, height: 20)
-                .overlay(Image(systemName: "circle.lefthalf.filled")
-                    .font(.system(size: 10, weight: .semibold)).foregroundColor(.white))
-            Text("Look")
-                .font(.system(size: 11.5))
-                .foregroundColor(.ink.opacity(0.92))
+        HStack(spacing: 12) {
+            Image(systemName: "circle.lefthalf.filled")
+                .font(.system(size: 15, weight: .medium)).frame(width: 24)
+                .accessibilityHidden(true)
+            Text("Look").font(.islandLabel)
             Spacer()
             HStack(spacing: 0) {
                 ForEach(Look.allCases) { look in
@@ -141,13 +136,12 @@ struct LookPicker: View {
                         withAnimation(NotchMotion.tab) { prefs.look = look.rawValue }
                     } label: {
                         Text(look.title)
-                            .font(.system(size: 10.5, weight: on ? .semibold : .medium))
-                            .foregroundColor(.ink.opacity(on ? 1 : 0.55))
-                            .frame(width: 50, height: 20)
+                            .font(.islandLabel)
+                            .foregroundColor(on ? .ink : .ink2)
+                            .frame(width: 58, height: 24)
                             .background {
                                 if on {
-                                    Capsule().fill(Color.clear)
-                                        .darkGlass(Capsule(), intensity: 0.9)
+                                    Capsule().fill(Color.track)
                                         .matchedGeometryEffect(id: "lookPill", in: ns)
                                 }
                             }
@@ -157,9 +151,9 @@ struct LookPicker: View {
                 }
             }
             .padding(2)
-            .background(Capsule().fill(Color.ink.opacity(0.07)))
+            .background(Capsule().fill(Color.fill))
         }
-        .padding(.horizontal, 12).padding(.vertical, 9)
-        .glassCard()
+        .padding(.horizontal, 14).frame(height: 48)
+        .card()
     }
 }

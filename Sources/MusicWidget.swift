@@ -1126,24 +1126,22 @@ final class DiscView: NSView {
 // grooves, a spindle label, and a still light-sheen on top. The sheen stays
 // fixed while the disc turns under it — that's what makes it read as a real
 // spinning record. Isolated view so the 60 Hz rotation only re-renders this.
-/// Apple Music's look: a rounded cover that sits up full-size while playing
-/// and settles back smaller when paused, with a soft glow in its own colour.
+/// The cover, full-size while playing and settled back a little when paused.
 struct AlbumArtView: View {
     let image: NSImage?
     let playing: Bool
-    let accent: Color
+    let size: CGFloat
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.2, style: .continuous)
         ArtworkView(image: image)
-            .frame(width: 118, height: 118)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.1), lineWidth: 0.6))
-            .shadow(color: accent.opacity(playing ? 0.35 : 0.15), radius: playing ? 18 : 8, y: playing ? 8 : 3)
-            .scaleEffect(playing || NotchMotion.reduced ? 1 : 0.86)
+            .frame(width: size, height: size)
+            .clipShape(shape)
+            // A dark cover would otherwise dissolve into the black.
+            .overlay(shape.strokeBorder(Color.ink.opacity(0.12), lineWidth: 0.5))
+            .scaleEffect(playing || NotchMotion.reduced ? 1 : 0.92)
             .animation(NotchMotion.spring(0.5, 0.72), value: playing)
             .animation(.easeInOut(duration: 0.3), value: image)
-            .frame(width: 124, height: 124)
     }
 }
 
@@ -1151,23 +1149,19 @@ struct VinylView: View {
     @ObservedObject var turntable: Turntable
     @ObservedObject var controller: MusicController
     let image: NSImage?
-    private let size: CGFloat = 124
+    var size: CGFloat = 124
 
     var body: some View {
         GeometryReader { geo in
             let cx = geo.size.width / 2, cy = geo.size.height / 2
             ZStack {
-                // Shadow lives on a STILL disc underneath — never re-rendered.
-                Circle().fill(Color.black)
-                    .frame(width: size, height: size)
-                    .shadow(color: .black.opacity(0.7), radius: 14, x: 0, y: 8)
                 // The only thing that turns: one GPU layer holding the cover.
                 SpinningDisc(image: image, turntable: turntable)
                     .frame(width: size, height: size)
                     .allowsHitTesting(false)
                 // Grooves are concentric, so they needn't rotate at all.
-                ForEach(0..<9, id: \.self) { i in
-                    let d = size * (0.5 + CGFloat(i) * 0.058)
+                ForEach(0..<6, id: \.self) { i in
+                    let d = size * (0.4 + CGFloat(i) * 0.1)
                     Circle()
                         .stroke(Color.black.opacity(i % 3 == 0 ? 0.3 : 0.16), lineWidth: 0.6)
                         .frame(width: d, height: d)
@@ -1190,16 +1184,10 @@ struct VinylView: View {
                     .frame(width: size, height: size)
                     .allowsHitTesting(false)
 
-                // Rim: bright top edge, like the glass controls.
-                Circle()
-                    .strokeBorder(LinearGradient(colors: [.white.opacity(0.3), .white.opacity(0.06)],
-                                                 startPoint: .top, endPoint: .bottom), lineWidth: 1)
-                    .frame(width: size, height: size)
-                // Spindle label + hole.
-                Circle().fill(Color.black.opacity(0.5)).frame(width: 28, height: 28)
-                Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.7).frame(width: 28, height: 28)
-                Circle().fill(Color.black).frame(width: 9, height: 9)
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.6))
+                // Rim, spindle label and hole.
+                Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5).frame(width: size, height: size)
+                Circle().fill(Color.black).frame(width: size * 0.2, height: size * 0.2)
+                Circle().fill(Color.white.opacity(0.9)).frame(width: size * 0.045, height: size * 0.045)
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .contentShape(Circle())
@@ -1228,70 +1216,35 @@ struct VinylView: View {
     }
 }
 
+// Like the iPhone's expanded island: cover, names and the moving bars on top,
+// the timeline across the middle, the transport underneath. Pulled down
+// ("Show more"), the cover grows and the lyrics get room.
 struct MusicPanel: View {
     @ObservedObject var controller: MusicController
     let turntable: Turntable
     @ObservedObject private var prefs = Prefs.shared
     @ObservedObject private var lyrics = LyricsController.shared
+    @ObservedObject private var state = NotchState.shared
 
     var body: some View {
-        ZStack {
-            backdrop
+        Group {
             if let np = controller.now {
                 let synced = lyrics.current(for: np)
-                HStack(spacing: 18) {
-                    if prefs.vinyl {
-                        VinylView(turntable: turntable, controller: controller, image: controller.artwork)
-                    } else {
-                        AlbumArtView(image: controller.artwork, playing: np.isPlaying, accent: controller.accent)
+                VStack(spacing: 0) {
+                    header(np, synced: synced)
+                    Spacer(minLength: 8)
+                    if state.extended, let synced {
+                        IslandLyrics(np: np, lyrics: synced, lines: 5)
+                        Spacer(minLength: 8)
                     }
-                    VStack(alignment: .leading, spacing: 0) {
-                        // With lyrics, the artist moves up into the source row
-                        // and the two lyric lines take the artist's place.
-                        source(np, artist: synced == nil ? nil : (np.artist.isEmpty ? np.album : np.artist))
-                            .padding(.bottom, synced == nil ? 6 : 4)
-                        HStack(alignment: .center, spacing: 6) {
-                            Text(np.title)
-                                .font(.system(size: 14, weight: .semibold))
-                                .lineLimit(1)
-                            Spacer(minLength: 0)
-                            // A white (monochrome-cover) accent vanishes on the Light look.
-                            EQBars(playing: np.isPlaying,
-                                   tint: Theme.shared.look == .light && controller.accent == .white ? Color(white: 0.15) : controller.accent,
-                                   barCount: 4, maxHeight: 11, barWidth: 2)
-                                .opacity(np.isPlaying ? 1 : 0)
-                                .animation(.easeInOut(duration: 0.25), value: np.isPlaying)
-                        }
-                        if let synced {
-                            IslandLyrics(np: np, lyrics: synced)
-                                .padding(.top, 1)
-                        } else {
-                            Text(np.artist.isEmpty ? np.album : np.artist)
-                                .font(.system(size: 11.5))
-                                .foregroundColor(.ink.opacity(0.55))
-                                .lineLimit(1)
-                                .padding(.top, 2)
-                        }
-                        Spacer(minLength: synced == nil ? 4 : 0)
-                        progress(np)
-                        controls(np)
-                            .padding(.top, 4)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 12)
+                    timeline(np)
+                    controls(np)
+                        .padding(.top, 8)
                 }
-                .padding(.horizontal, 14)
+                .overlay(alignment: .bottomTrailing) { AudioOutputPicker() }
             } else {
-                VStack(spacing: 10) {
-                    Image(systemName: "music.note")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(.ink.opacity(0.7))
-                        .frame(width: 42, height: 42)
-                        .darkGlass(Circle(), intensity: 0.8)
-                    Text("Not Playing")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundColor(.ink.opacity(0.75))
-                    GlassPillButton(title: "Open Music", symbol: "play.fill") {
+                EmptyState(symbol: "music.note", title: "Not playing") {
+                    PillButton(title: "Open Music") {
                         if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Music") {
                             NSWorkspace.shared.openApplication(at: u, configuration: .init())
                         }
@@ -1299,74 +1252,70 @@ struct MusicPanel: View {
                 }
             }
         }
-        .overlay(alignment: .topTrailing) {
-            AudioOutputPicker().padding(.top, 8).padding(.trailing, 8)
-        }
-        .background(Theme.panelFill)
     }
 
-    // Faint cover wash + an album-coloured glow behind the record — the
-    // panel takes on the song's colour without ever getting light.
-    @ViewBuilder private var backdrop: some View {
-        if let art = controller.artwork {
-            GeometryReader { geo in
-                ZStack {
-                    Image(nsImage: art)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .clipped()
-                        .opacity(0.16)
-                        // Feathered, so the wash has no card edge — it just
-                        // glows out of the black behind the record.
-                        .mask(RadialGradient(colors: [.white, .white.opacity(0.4), .clear],
-                                             center: UnitPoint(x: 0.25, y: 0.5),
-                                             startRadius: 20, endRadius: geo.size.width * 0.62))
-                    RadialGradient(colors: [controller.accent.opacity(0.22), .clear],
-                                   center: UnitPoint(x: 0.22, y: 0.5),
-                                   startRadius: 10, endRadius: geo.size.width * 0.55)
-                    LinearGradient(colors: [Color.surface.opacity(0.2), Color.surface.opacity(0.7)],
-                                   startPoint: .top, endPoint: .bottom)
+    private func header(_ np: NowPlaying, synced: SyncedLyrics?) -> some View {
+        let size: CGFloat = state.extended ? 116 : 66
+        return HStack(spacing: 14) {
+            Group {
+                if prefs.vinyl {
+                    VinylView(turntable: turntable, controller: controller, image: controller.artwork, size: size)
+                } else {
+                    AlbumArtView(image: controller.artwork, playing: np.isPlaying, size: size)
                 }
             }
-            // The cover is scaled-to-FILL a wide panel, so it overflows far
-            // above and below. Clipping only hides that overflow — it still
-            // hit-tests, and it was sitting invisibly over the tab buttons
-            // and the gear, swallowing every click ("can't click Camera").
-            .allowsHitTesting(false)
-            .transition(.opacity)
-        }
-    }
-
-    private func source(_ np: NowPlaying, artist: String? = nil) -> some View {
-        HStack(spacing: 4) {
-            if let icon = SourceBadge.icon(for: np.app, bundleID: np.bundleID) {
-                Image(nsImage: icon).resizable().frame(width: 11, height: 11)
+            .overlay(alignment: .bottomTrailing) { sourceBadge(np) }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(np.title)
+                    .font(.islandTitle)
+                    .lineLimit(state.extended ? 2 : 1)
+                Text(np.artist.isEmpty ? np.album : np.artist)
+                    .font(.islandBody)
+                    .foregroundColor(.ink2)
+                    .lineLimit(1)
+                if !state.extended, let synced {
+                    IslandLyrics(np: np, lyrics: synced, lines: 1).padding(.top, 2)
+                }
             }
-            Text((artist ?? SourceBadge.label(for: np.app)).uppercased())
-                .lineLimit(1)
-                .font(.system(size: 8.5, weight: .semibold))
-                .tracking(0.6)
-                .foregroundColor(.ink.opacity(0.4))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // A white (monochrome-cover) accent vanishes on the Light look.
+            EQBars(playing: np.isPlaying,
+                   tint: Theme.shared.look == .light && controller.accent == .white ? Color(white: 0.15) : controller.accent,
+                   barCount: 5, maxHeight: 20, barWidth: 3)
+                .opacity(np.isPlaying ? 1 : 0)
+                .animation(.easeInOut(duration: 0.25), value: np.isPlaying)
         }
     }
 
-    // iOS-style scrubber: a slim bar that swells while you hold it. No knob.
-    // No duration (radio, live streams): "LIVE", and nothing to drag.
-    private func progress(_ np: NowPlaying) -> some View {
+    /// Which app is playing: its icon, tucked into the cover's corner.
+    @ViewBuilder private func sourceBadge(_ np: NowPlaying) -> some View {
+        if let icon = SourceBadge.icon(for: np.app, bundleID: np.bundleID) {
+            Image(nsImage: icon).resizable().interpolation(.high)
+                .frame(width: 20, height: 20)
+                .offset(x: 5, y: 5)
+                .help("Playing in \(SourceBadge.label(for: np.app))")
+                .accessibilityLabel("Playing in \(SourceBadge.label(for: np.app))")
+        }
+    }
+
+    // A slim bar that swells while you hold it, with the times at its ends.
+    // No duration (radio, live streams): "Live", and nothing to drag.
+    private func timeline(_ np: NowPlaying) -> some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
             let livePos = np.position(at: ctx.date)
             let active = controller.scrubbing != nil
             let frac: Double = controller.scrubbing
                 ?? (np.duration > 0 ? min(1, livePos / np.duration) : 0)
             let shownPos = np.duration > 0 ? frac * np.duration : livePos
-            VStack(spacing: 3) {
+            HStack(spacing: 10) {
+                Text(np.duration > 0 ? Self.mmss(shownPos) : "Live")
+                    .frame(minWidth: 32, alignment: .leading)
                 GeometryReader { geo in
                     let w = geo.size.width
-                    let h: CGFloat = active ? 8 : 5
+                    let h: CGFloat = active ? 9 : 6
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.ink.opacity(active ? 0.24 : 0.17))
-                        Capsule().fill(Color.ink.opacity(active ? 1 : 0.85))
+                        Capsule().fill(Color.track)
+                        Capsule().fill(Color.ink)
                             .frame(width: max(h, w * CGFloat(frac)))
                     }
                     .frame(height: h)
@@ -1385,15 +1334,13 @@ struct MusicPanel: View {
                     )
                     .allowsHitTesting(np.duration > 0)
                 }
-                .frame(height: 14)
-                HStack {
-                    Text(np.duration > 0 ? Self.mmss(shownPos) : "LIVE")
-                    Spacer()
-                    Text(np.duration > 0 ? "-" + Self.mmss(max(0, np.duration - shownPos)) : "")
+                if np.duration > 0 {
+                    Text("-" + Self.mmss(max(0, np.duration - shownPos)))
+                        .frame(minWidth: 32, alignment: .trailing)
                 }
-                .font(.system(size: 9, weight: .semibold).monospacedDigit())
-                .foregroundColor(.ink.opacity(active ? 0.8 : 0.42))
             }
+            .font(.islandCaption.monospacedDigit())
+            .foregroundColor(active ? .ink : .ink2)
             .accessibilityElement()
             .accessibilityLabel("Playback position")
             .accessibilityValue(np.duration > 0 ? "\(Self.mmss(shownPos)) of \(Self.mmss(np.duration))" : "Live")
@@ -1405,15 +1352,14 @@ struct MusicPanel: View {
                 }
             }
         }
-        .frame(height: 28)
+        .frame(height: 20)
     }
 
-    // Apple Music-style transport: bare white glyphs, play the biggest.
     private func controls(_ np: NowPlaying) -> some View {
-        HStack(spacing: 30) {
-            ctrl("backward.fill", "Previous", size: 16) { controller.previous() }
-            ctrl(np.isPlaying ? "pause.fill" : "play.fill", np.isPlaying ? "Pause" : "Play", size: 24) { controller.playPause() }
-            ctrl("forward.fill", "Next", size: 16) { controller.next() }
+        HStack(spacing: 26) {
+            ctrl("backward.fill", "Previous", size: 20) { controller.previous() }
+            ctrl(np.isPlaying ? "pause.fill" : "play.fill", np.isPlaying ? "Pause" : "Play", size: 30) { controller.playPause() }
+            ctrl("forward.fill", "Next", size: 20) { controller.next() }
         }
         .frame(maxWidth: .infinity, alignment: .center)
     }
@@ -1421,18 +1367,20 @@ struct MusicPanel: View {
     private func ctrl(_ symbol: String, _ label: String, size: CGFloat, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: size, weight: .semibold))
+                .font(.system(size: size, weight: .medium))
                 .contentTransition(NotchMotion.reduced ? .opacity : .symbolEffect(.replace))
                 .foregroundColor(.ink)
-                .frame(width: 38, height: 34)
+                .frame(width: 44, height: 38)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle(scale: 0.8))
         .accessibilityLabel(label)
     }
 
-    private static func mmss(_ t: Double) -> String {
+    /// "4:02", and "1:02:03" once there are hours.
+    static func mmss(_ t: Double) -> String {
         let s = max(0, Int(t))
-        return String(format: "%d:%02d", s / 60, s % 60)
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+                         : String(format: "%d:%02d", s / 60, s % 60)
     }
 }

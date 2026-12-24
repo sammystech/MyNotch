@@ -2,7 +2,7 @@ import SwiftUI
 import AVFoundation
 
 final class CameraController: ObservableObject {
-    let session = AVCaptureSession()
+    private(set) lazy var session = AVCaptureSession()
     @Published var status: String = ""
     @Published var accessDenied = false
     private let queue = DispatchQueue(label: "notchnook.camera")
@@ -31,7 +31,8 @@ final class CameraController: ObservableObject {
         // startRunning (which holds that lock for 1–2s) and froze main for up
         // to 2s (seen in a stress-test sample: addVideoPreviewLayer → ulock).
         // After this the main thread never touches the session again.
-        _ = previewView
+        // (With the Mirror tab off there's no session at all; start() makes it.)
+        if Prefs.shared.mirrorTab { _ = previewView }
     }
 
     // Start/stop requests are coalesced: only the LATEST wish is applied, so
@@ -53,7 +54,7 @@ final class CameraController: ObservableObject {
     // Wire up the device/input at launch (if already authorized) so opening the
     // Mirror only has to call startRunning — no green light until then.
     func prepare() {
-        guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { return }
+        guard Prefs.shared.mirrorTab, AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { return }
         queue.async { [weak self] in
             guard let self, !self.configured else { return }
             self.configure()
@@ -61,6 +62,8 @@ final class CameraController: ObservableObject {
     }
 
     func start() {
+        guard Prefs.shared.mirrorTab else { return }     // tab off: never touch a camera
+        _ = previewView                                  // switched on since launch: attach before the queue first runs
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             // Clear any stale error from a previous denied run — otherwise the
@@ -115,8 +118,11 @@ final class CameraController: ObservableObject {
         }
     }
 
-    /// Connected and not covered by a closed lid.
-    private static func usable(_ d: AVCaptureDevice?) -> Bool { d.map { $0.isConnected && !$0.isSuspended } ?? false }
+    /// Connected, not covered by a closed lid, and never an iPhone: picking a
+    /// Continuity Camera wakes the phone and makes it buzz.
+    private static func usable(_ d: AVCaptureDevice?) -> Bool {
+        d.map { $0.isConnected && !$0.isSuspended && !$0.isContinuityCamera } ?? false
+    }
 
     private func configure() {
         session.beginConfiguration()
@@ -235,25 +241,17 @@ struct MirrorPanel: View {
 
             if !controller.status.isEmpty {
                 Color.black.opacity(0.75)
-                VStack(spacing: 9) {
-                    Image(systemName: controller.accessDenied ? "video.slash.fill" : "camera.fill")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.7))
-                        .frame(width: 38, height: 38)
-                        .darkGlass(Circle(), intensity: 0.7)
-                    Text(controller.status)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.7))
-                        .multilineTextAlignment(.center)
+                EmptyState(symbol: controller.accessDenied ? "video.slash" : "camera", title: controller.status) {
                     if controller.accessDenied {
                         // Denied is only fixable in System Settings — take them there.
-                        GlassPillButton(title: "Open Settings", symbol: "gearshape.fill") {
+                        PillButton(title: "Open Settings") {
                             if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") {
                                 NSWorkspace.shared.open(u)
                             }
                         }
                     }
                 }
+                .environment(\.colorScheme, .dark)
                 .padding(.top, 20)   // clear of the tab bar
             }
         }

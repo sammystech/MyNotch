@@ -36,7 +36,7 @@ final class NotchState: ObservableObject {
     var debugFakeDrag = false                 // MYNOTCH_FAKEDRAG=1: hold the armed state (testing)
     @Published var hud: HUDState?             // volume/brightness pill showing in the island
     @Published var toast: ToastState?         // a message popped out of the notch
-    @Published var selected: WidgetKind = .mirror
+    @Published var selected: WidgetKind = .music     // not the Mirror: the camera only starts when asked for
 
     // notchSize is measured from the hardware notch at launch.
     @Published var notchSize = CGSize(width: 220, height: 32)
@@ -242,9 +242,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let keys = env["MYNOTCH_KEYS"] { SystemHUD.shared.runDebugKeys(keys) }
         // MYNOTCH_TAPTEST=1: exercise the media-key pairing logic with a
         // counting stub (no real volume change), print results, quit.
-        // MYNOTCH_STRESS=N: N rapid open/close + tab switches (incl. Mirror, so
-        // the camera really starts/stops) while a watchdog measures the
+        // MYNOTCH_STRESS=N: N rapid open/close + tab switches while a watchdog measures the
         // longest main-thread stall. Prints STRESS lines, then quits.
+        // The Mirror (a real camera, light and all) only with MYNOTCH_STRESSCAMERA=1.
         if let n = Int(env["MYNOTCH_STRESS"] ?? "") {
             let lock = NSLock(); var worst = 0.0, pings = 0
             let watchdog = Thread {
@@ -259,7 +259,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
             watchdog.start()
-            let kinds: [WidgetKind] = [.mirror, .music, .mirror, .shelf, .calendar, .mirror, .settings]
+            let kinds: [WidgetKind] = env["MYNOTCH_STRESSCAMERA"] == "1"
+                ? [.mirror, .music, .mirror, .shelf, .calendar, .mirror, .settings]
+                : [.music, .shelf, .calendar, .settings]
             let s = NotchState.shared
             for i in 0..<n {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3 + Double(i) * 0.16) {

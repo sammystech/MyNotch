@@ -72,12 +72,15 @@ final class Weather: NSObject, ObservableObject, CLLocationManagerDelegate {
         guard Prefs.shared.weather else { return }
         if !force, let s = snapshot, Date().timeIntervalSince(s.fetched) < refreshEvery { return }
         if let m = manual { fetch(lat: m.0, lon: m.1, place: m.2); return }
-        locate()
+        locate(ask: false)
     }
 
     // MARK: Location
 
-    func locate() {   // also the setup window's Location button
+    /// `ask`: the user pressed something (setup, "Use My Location"), so macOS
+    /// may show its question. It only appears over an active app; asking from
+    /// the background got no answer, ever, and left the weather blank.
+    func locate(ask: Bool = true) {
         let m = manager ?? {
             let m = CLLocationManager()
             m.delegate = self
@@ -86,7 +89,11 @@ final class Weather: NSObject, ObservableObject, CLLocationManagerDelegate {
             return m
         }()
         switch m.authorizationStatus {
-        case .notDetermined: m.requestWhenInUseAuthorization()   // answer arrives in the delegate
+        case .notDetermined:
+            needsLocation = snapshot == nil
+            guard ask else { return }
+            NSApp.activate(ignoringOtherApps: true)
+            m.requestWhenInUseAuthorization()   // answer arrives in the delegate
         case .denied, .restricted: locationDenied()
         default: m.requestLocation()
         }
@@ -290,34 +297,29 @@ final class Weather: NSObject, ObservableObject, CLLocationManagerDelegate {
 
 // MARK: - Views
 
-/// One line for the Calendar tab's date column: symbol, temp, high/low.
+/// The Calendar header's weather: symbol and temperature.
 struct WeatherInline: View {
     @ObservedObject private var weather = Weather.shared
 
     var body: some View {
-        Group {
+        HStack(spacing: 6) {
             if let s = weather.snapshot {
-                HStack(spacing: 4) {
-                    Image(systemName: Weather.symbol(s.code, day: s.isDay))
-                        .symbolRenderingMode(.multicolor)
-                        .font(.system(size: 10.5))
-                    Text(Weather.deg(s.temp))
-                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                    Text("\(Weather.deg(s.high)) \(Weather.deg(s.low))")
-                        .font(.system(size: 9.5, weight: .medium).monospacedDigit())
-                        .foregroundColor(.ink.opacity(0.4))
-                }
+                Image(systemName: Weather.symbol(s.code, day: s.isDay))
+                    .symbolRenderingMode(.multicolor)
+                    .font(.system(size: 15))
+                Text(Weather.deg(s.temp)).font(.islandTitle.monospacedDigit())
             } else if weather.needsLocation {
-                Label("Set location", systemImage: "location.fill")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundColor(.ink.opacity(0.5))
+                Image(systemName: "location.fill").font(.system(size: 11))
+                Text("Set location").font(.islandLabel)
             }
         }
+        .foregroundColor(.ink)
+        .frame(height: 28)
         .contentShape(Rectangle())
     }
 }
 
-/// The bigger page (alternate layout, or a tap on the inline line).
+/// The forecast (a click on the weather, or "Big Weather Page" in Settings).
 struct WeatherPage: View {
     @ObservedObject private var weather = Weather.shared
     var onClose: () -> Void
@@ -325,84 +327,74 @@ struct WeatherPage: View {
     var body: some View {
         Group {
             if let s = weather.snapshot {
-                HStack(alignment: .center, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Button(action: { weather.promptForCity() }) {
-                            HStack(spacing: 3) {
-                                Text(s.place.isEmpty ? "Here" : s.place).lineLimit(1)
-                                Image(systemName: "location.fill").font(.system(size: 7))
+                VStack(spacing: 0) {
+                    HStack(spacing: 14) {
+                        Image(systemName: Weather.symbol(s.code, day: s.isDay))
+                            .symbolRenderingMode(.multicolor)
+                            .font(.system(size: 34))
+                            .frame(width: 46)
+                            .accessibilityHidden(true)
+                        Text(Weather.deg(s.temp))
+                            .font(.system(size: 44, weight: .regular).monospacedDigit())
+                        VStack(alignment: .leading, spacing: 1) {
+                            Button(action: { weather.promptForCity() }) {
+                                Text(s.place.isEmpty ? "Here" : s.place).font(.islandTitle).lineLimit(1)
                             }
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundColor(.ink.opacity(0.6))
+                            .buttonStyle(PressStyle(scale: 0.96))
+                            .help("Change location")
+                            Text("\(Weather.condition(s.code)), \(Weather.deg(s.high)) / \(Weather.deg(s.low))")
+                                .font(.islandBody.monospacedDigit())
+                                .foregroundColor(.ink2)
+                                .lineLimit(1)
+                                .accessibilityLabel("\(Weather.condition(s.code)), high \(Weather.deg(s.high)), low \(Weather.deg(s.low))")
                         }
-                        .buttonStyle(PressStyle())
-                        .help("Change location")
-                        HStack(spacing: 6) {
-                            Image(systemName: Weather.symbol(s.code, day: s.isDay))
-                                .symbolRenderingMode(.multicolor)
-                                .font(.system(size: 24))
-                            Text(Weather.deg(s.temp))
-                                .font(.system(size: 38, weight: .light).monospacedDigit())
-                        }
-                        Text(Weather.condition(s.code))
-                            .font(.system(size: 11, weight: .medium))
-                        Text("H \(Weather.deg(s.high))  L \(Weather.deg(s.low))")
-                            .font(.system(size: 10, weight: .medium).monospacedDigit())
-                            .foregroundColor(.ink.opacity(0.45))
+                        Spacer(minLength: 24)
                     }
-                    .frame(width: 128, alignment: .leading)
-                    Rectangle().fill(Color.ink.opacity(0.08)).frame(width: 0.5).padding(.vertical, 10)
+                    Spacer(minLength: 8)
                     HStack(spacing: 0) {
-                        ForEach(s.hours.prefix(5), id: \.self) { h in
+                        ForEach(s.hours.prefix(6), id: \.self) { h in
                             VStack(spacing: 6) {
                                 Text(h.time.formatted(.dateTime.hour()))
-                                    .font(.system(size: 9, weight: .semibold))
-                                    .foregroundColor(.ink.opacity(0.45))
+                                    .font(.islandCaption)
+                                    .foregroundColor(.ink2)
                                 Image(systemName: Weather.symbol(h.code, day: h.isDay))
                                     .symbolRenderingMode(.multicolor)
-                                    .font(.system(size: 14))
-                                    .frame(height: 18)
-                                Text(Weather.deg(h.temp))
-                                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                    .font(.system(size: 17))
+                                    .frame(height: 20)
+                                Text(Weather.deg(h.temp)).font(.islandLabel.monospacedDigit())
                             }
                             .frame(maxWidth: .infinity)
+                            .accessibilityElement(children: .combine)
                         }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxHeight: 170)
+                .frame(maxHeight: .infinity, alignment: .top)
+            } else if weather.needsLocation {
+                EmptyState(symbol: "location.slash", title: "Where are you?") {
+                    HStack(spacing: 8) {
+                        PillButton(title: "Use My Location", prominent: true) { weather.locate() }
+                        PillButton(title: "Type a City") { weather.promptForCity() }
                     }
                 }
             } else {
-                VStack(spacing: 9) {
-                    Image(systemName: weather.needsLocation ? "location.slash.fill" : "cloud.sun.fill")
-                        .symbolRenderingMode(.multicolor)
-                        .font(.system(size: 17, weight: .semibold))
-                        .frame(width: 38, height: 38)
-                        .darkGlass(Circle(), intensity: 0.7)
-                    if weather.needsLocation {
-                        GlassPillButton(title: "Set Location", symbol: "location.fill") { weather.promptForCity() }
-                    } else {
-                        Text("Loading weather…")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(.ink.opacity(0.6))
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                EmptyState(symbol: "cloud.sun", title: "Loading weather\u{2026}")
             }
         }
         .overlay(alignment: .topTrailing) {
             Button(action: onClose) {
-                Image(systemName: "calendar")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(.ink.opacity(0.4))
-                    .frame(width: 22, height: 18)
-                    .contentShape(Rectangle())
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(.ink2)
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(Color.fill))
             }
             .buttonStyle(PressStyle())
-            .help("Show calendar")
-            .accessibilityLabel("Show calendar")
+            .help("Back to today")
+            .accessibilityLabel("Back to today")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.panelFill)
         .onAppear { weather.sync() }
     }
 }

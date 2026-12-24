@@ -69,62 +69,44 @@ final class CalendarController: ObservableObject {
     }
 }
 
-// Apple's Calendar widget, in the dark: red weekday, big date and a week
-// strip on the left; today's agenda on the right.
+// The day and the weather on one line, then what's left of today.
 struct CalendarPanel: View {
     @ObservedObject var controller: CalendarController
     @ObservedObject private var prefs = Prefs.shared
+    @ObservedObject private var state = NotchState.shared
     @State private var showWeather = Prefs.shared.weather && Prefs.shared.weatherAltLayout
-    private let red = Color(red: 1, green: 0.27, blue: 0.23)
 
     var body: some View {
         if showWeather && prefs.weather {
             WeatherPage { withAnimation(NotchMotion.tab) { showWeather = false } }
         } else {
-            calendarBody
+            VStack(alignment: .leading, spacing: 12) {
+                header
+                if state.extended { weekStrip(Date()) }
+                agenda
+            }
         }
     }
 
-    private var calendarBody: some View {
-        HStack(alignment: .top, spacing: 12) {
-            dateColumn
-                .frame(width: 112, alignment: .leading)
-            Rectangle().fill(Color.ink.opacity(0.08)).frame(width: 0.5)
-                .padding(.vertical, 6)
-            agenda
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Theme.panelFill)
-    }
-
-    private var dateColumn: some View {
+    private var header: some View {
         let now = Date()
-        return VStack(alignment: .leading, spacing: 0) {
-            Text(now.formatted(.dateTime.weekday(.wide)).uppercased())
-                .font(.system(size: 10, weight: .bold))
-                .tracking(0.4)
-                .foregroundColor(red)
-            Text(now.formatted(.dateTime.day()))
-                .font(.system(size: 40, weight: .regular))
-                .padding(.top, -2)
-            Text(now.formatted(.dateTime.month(.wide).year()))
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundColor(.ink.opacity(0.45))
+        return HStack(alignment: .center) {
+            Text("\(now.formatted(.dateTime.weekday(.wide))) \(now.formatted(.dateTime.day()))")
+                .font(.islandHero)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
             if prefs.weather {
-                WeatherInline()
-                    .padding(.top, 5)
-                    .onTapGesture { withAnimation(NotchMotion.tab) { showWeather = true } }
+                Button { withAnimation(NotchMotion.tab) { showWeather = true } } label: { WeatherInline() }
+                    .buttonStyle(PressStyle(scale: 0.95))
                     .onAppear { Weather.shared.sync() }
                     .help("Show weather")
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityHint("Shows the full weather page")
+                    .accessibilityHint("Shows the forecast")
             }
-            Spacer(minLength: 6)
-            weekStrip(now)
         }
+        .frame(height: 28)
     }
 
+    /// Pulled down ("Show more"): the week around today.
     private func weekStrip(_ today: Date) -> some View {
         let cal = Calendar.current
         let start = cal.dateInterval(of: .weekOfYear, for: today)?.start ?? today
@@ -132,93 +114,63 @@ struct CalendarPanel: View {
         return HStack(spacing: 0) {
             ForEach(days, id: \.self) { d in
                 let isToday = cal.isDate(d, inSameDayAs: today)
-                VStack(spacing: 3) {
+                VStack(spacing: 5) {
                     Text(d.formatted(.dateTime.weekday(.narrow)))
-                        .font(.system(size: 7.5, weight: .semibold))
-                        .foregroundColor(.ink.opacity(0.35))
+                        .font(.islandCaption)
+                        .foregroundColor(.ink2)
                     Text(d.formatted(.dateTime.day()))
-                        .font(.system(size: 9, weight: isToday ? .bold : .medium).monospacedDigit())
-                        .foregroundColor(isToday ? .white : .ink.opacity(0.7))
-                        .frame(width: 15, height: 15)
-                        .background(Circle().fill(isToday ? red : .clear))
+                        .font(.islandLabel.monospacedDigit())
+                        .foregroundColor(isToday ? .inkInverse : .ink)
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill(isToday ? Color.ink : .clear))
                 }
                 .frame(maxWidth: .infinity)
+                .accessibilityElement()
+                .accessibilityLabel(d.formatted(date: .complete, time: .omitted) + (isToday ? ", today" : ""))
             }
         }
     }
 
     @ViewBuilder private var agenda: some View {
-        if controller.events.isEmpty {
-            VStack(spacing: 9) {
-                Image(systemName: controller.denied ? "calendar.badge.exclamationmark"
-                      : controller.status == "Loading…" ? "calendar" : "checkmark.circle")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(.ink.opacity(0.6))
-                    .frame(width: 38, height: 38)
-                    .darkGlass(Circle(), intensity: 0.7)
-                Text(controller.denied ? "Calendar access is off" : controller.status)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundColor(.ink.opacity(0.7))
-                if controller.denied {
-                    GlassPillButton(title: "Open Settings", symbol: "gearshape.fill") {
-                        if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
-                            NSWorkspace.shared.open(u)
-                        }
+        if controller.denied {
+            EmptyState(symbol: "calendar.badge.exclamationmark", title: "Calendar access is off") {
+                PillButton(title: "Open Settings") {
+                    if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+                        NSWorkspace.shared.open(u)
                     }
-                } else if controller.status != "Loading…" {
-                    Text("Enjoy the free time")
-                        .font(.system(size: 10))
-                        .foregroundColor(.ink.opacity(0.35))
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if controller.events.isEmpty {
+            EmptyState(symbol: "calendar", title: controller.status)
         } else {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("TODAY")
-                        .font(.system(size: 8.5, weight: .semibold))
-                        .tracking(0.6)
-                        .foregroundColor(.ink.opacity(0.4))
-                    Spacer()
-                    Button { controller.load() } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(.ink.opacity(0.35))
-                            .frame(width: 18, height: 14)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressStyle())
-                    .help("Refresh")
-                    .accessibilityLabel("Refresh")
-                }
-                ScrollViewReader { scroll in
-                    ScrollView(showsIndicators: false) {
-                        // Every minute, so NOW, Join and the faded past keep up.
-                        TimelineView(.everyMinute) { _ in
-                            VStack(spacing: 5) {
-                                // id: \.self (EKEvent is a class, so this is identity).
-                                // eventIdentifier can be nil AND duplicates across
-                                // same-day recurrences, which made SwiftUI drop rows.
-                                ForEach(controller.events, id: \.self) { ev in
-                                    EventRow(event: ev).id(ev)
-                                }
+            ScrollViewReader { scroll in
+                ScrollView(showsIndicators: false) {
+                    // Every minute, so "Now", Join and the faded past keep up.
+                    TimelineView(.everyMinute) { _ in
+                        VStack(spacing: 12) {
+                            // id: \.self (EKEvent is a class, so this is identity).
+                            // eventIdentifier can be nil AND duplicates across
+                            // same-day recurrences, which made SwiftUI drop rows.
+                            ForEach(controller.events, id: \.self) { ev in
+                                EventRow(event: ev).id(ev)
                             }
-                            .padding(.bottom, 4)
                         }
+                        .padding(.bottom, 16)
                     }
-                    // Start at what's on now or next, not at this morning.
-                    .onAppear { scrollToNext(scroll) }
-                    .onChange(of: controller.events) { _, _ in scrollToNext(scroll) }
                 }
+                .fadesOut()
+                // Start at what's on now or next, not at this morning.
+                .onAppear { scrollToNext(scroll) }
+                .onChange(of: controller.events) { _, _ in scrollToNext(scroll) }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
 }
 
 extension CalendarPanel {
     private func scrollToNext(_ scroll: ScrollViewProxy) {
-        guard let next = controller.events.first(where: { !$0.isAllDay && ($0.endDate as Date?).map { $0 > Date() } ?? false })
+        guard !state.extended,        // pulled down there's room for the whole day
+              let next = controller.events.first(where: { !$0.isAllDay && ($0.endDate as Date?).map { $0 > Date() } ?? false })
         else { return }
         scroll.scrollTo(next, anchor: .top)
     }
@@ -268,37 +220,25 @@ private struct EventRow: View {
         let soon = !event.isAllDay && !isPast && (start.map { $0.timeIntervalSince(now) < 15 * 60 } ?? false)
         let call = soon ? MeetingLink.find(url: event.url, location: event.location, notes: event.notes) : nil
 
-        return HStack(spacing: 8) {
-            Capsule().fill(color).frame(width: 3)
+        return HStack(spacing: 12) {
+            Capsule().fill(color).frame(width: 4)
             VStack(alignment: .leading, spacing: 1) {
                 Text(event.title ?? "(no title)")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(.islandTitle)
                     .lineLimit(1)
-                HStack(spacing: 4) {
-                    if isNow {
-                        Text("NOW")
-                            .font(.system(size: 7.5, weight: .heavy))
-                            .foregroundColor(.black)
-                            .padding(.horizontal, 4).padding(.vertical, 1)
-                            .background(Capsule().fill(color))
-                    }
-                    Text(timeText)
-                        .font(.system(size: 9.5).monospacedDigit())
-                        .foregroundColor(.ink.opacity(0.5))
-                }
+                Text(detail(now, isNow: isNow))
+                    .font(.islandBody.monospacedDigit())
+                    .foregroundColor(.ink2)
+                    .lineLimit(1)
             }
             Spacer(minLength: 0)
             if let call {
-                GlassPillButton(title: "Join", symbol: "video.fill", prominent: true) { NSWorkspace.shared.open(call) }
+                PillButton(title: "Join", prominent: true) { NSWorkspace.shared.open(call) }
                     .accessibilityLabel("Join \(event.title ?? "call")")
             }
         }
-        .padding(.vertical, 5).padding(.leading, 5).padding(.trailing, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(color.opacity(isNow ? 0.2 : 0.1))
-        )
-        .opacity(isPast ? 0.45 : 1)
+        .fixedSize(horizontal: false, vertical: true)
+        .opacity(isPast ? 0.5 : 1)
         .contentShape(Rectangle())
         .onTapGesture { Haptics.confirm(); openInCalendar() }
         .accessibilityElement(children: .contain)
@@ -306,10 +246,14 @@ private struct EventRow: View {
         .help("Show in Calendar")
     }
 
-    private var timeText: String {
+    /// "Now, until 10:30", "In 12 min, until 11:00", "12:30 – 1:30", "All day".
+    private func detail(_ now: Date, isNow: Bool) -> String {
         if event.isAllDay { return "All day" }
-        let f = Date.FormatStyle.dateTime.hour().minute()
         guard let start = event.startDate as Date?, let end = event.endDate as Date? else { return "" }
+        let f = Date.FormatStyle.dateTime.hour().minute()
+        if isNow { return "Now, until \(end.formatted(f))" }
+        let mins = Int((start.timeIntervalSince(now) / 60).rounded(.up))
+        if mins > 0 && mins < 60 { return "In \(mins) min, until \(end.formatted(f))" }
         return "\(start.formatted(f)) – \(end.formatted(f))"
     }
 }

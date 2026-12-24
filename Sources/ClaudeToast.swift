@@ -433,26 +433,19 @@ private struct ToastIcon: View {
             // The app's own icon already has its shape and depth.
             Image(nsImage: img).resizable().interpolation(.high)
                 .frame(width: 32, height: 32)
-                .shadow(color: .black.opacity(0.4), radius: 2, y: 1)
         } else {
             tile
         }
     }
 
-    private var tile: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(LinearGradient(colors: [Color(white: 0.16), Color(white: 0.09)],
-                                     startPoint: .top, endPoint: .bottom))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.6))
-            if icon == "claude" {
-                ClaudeBurst().fill(claudeCoral).padding(6)
-            } else {
-                Image(systemName: icon).font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
-            }
+    // Bare on the black, no tile behind it.
+    @ViewBuilder private var tile: some View {
+        if icon == "claude" {
+            ClaudeBurst().fill(claudeCoral).frame(width: 30, height: 30).padding(2)
+        } else {
+            Image(systemName: icon).font(.system(size: 20, weight: .medium)).foregroundColor(.ink)
+                .frame(width: 34, height: 34)
         }
-        .frame(width: 30, height: 30)
     }
 }
 
@@ -495,14 +488,14 @@ private struct ToastRowView: View {
                 .modifier(IconPop(go: go.fired))
             VStack(alignment: .leading, spacing: 1.5) {
                 Text(toast.title)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.ink)
                     .lineLimit(1)
                     .modifier(Rise(delay: 0.12, go: go.fired))
                 if !toast.subtitle.isEmpty {
                     Text(toast.subtitle)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(.ink.opacity(toast.tall ? 0.72 : 0.55))
+                        .font(.system(size: toast.tall ? 12 : 11))     // one line has to hold "28% of 5-hr used · resets in 3h 43m"
+                        .foregroundColor(.ink2)
                         .lineLimit(toast.tall ? 2 : 1)
                         .truncationMode(.middle)
                         .modifier(Rise(delay: 0.2, go: go.fired))
@@ -513,7 +506,7 @@ private struct ToastRowView: View {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 15, weight: .semibold))
                     .symbolRenderingMode(.palette)
-                    .foregroundStyle(.black, Color(red: 0.2, green: 0.82, blue: 0.4))
+                    .foregroundStyle(.black, Color(red: 0.19, green: 0.82, blue: 0.35))
                     .modifier(CheckPop(go: go.fired))
             }
         }
@@ -660,12 +653,12 @@ private struct DeviceCardView: View {
                 .animation(.spring(response: 0.45, dampingFraction: 0.6), value: go.fired)
             VStack(alignment: .leading, spacing: 3) {
                 Text(toast.title)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
                 if toast.battery.isEmpty {
                     Text("Connected")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(.ink.opacity(0.55))
+                        .font(.system(size: 12))
+                        .foregroundColor(.ink2)
                 } else {
                     HStack(spacing: 9) {
                         ForEach(toast.battery, id: \.label) { BatteryChip(part: $0) }
@@ -688,18 +681,18 @@ private struct VolumeChip: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: level <= 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                .font(.system(size: 9, weight: .medium))
-                .foregroundColor(.ink.opacity(0.7))
-                .frame(width: 13)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(.ink2)
+                .frame(width: 15)
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.ink.opacity(0.18))
-                Capsule().fill(Color.ink.opacity(0.85))
+                Capsule().fill(Color.track)
+                Capsule().fill(Color.ink)
                     .frame(width: 54 * CGFloat(level))
             }
-            .frame(width: 54, height: 3.5)
+            .frame(width: 54, height: 5)
             Text("\(Int((level * 100).rounded()))")
-                .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                .foregroundColor(.ink.opacity(0.85))
+                .font(.islandCaption.monospacedDigit())
+                .foregroundColor(.ink)
         }
         .help("Volume")
     }
@@ -710,10 +703,10 @@ private struct BatteryChip: View {
     var body: some View {
         HStack(spacing: 3) {
             Image(systemName: part.symbol)
-                .font(.system(size: 9.5, weight: .medium))
-                .foregroundColor(.ink.opacity(0.7))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(.ink2)
             Text("\(part.percent)%")
-                .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                .font(.system(size: 12, weight: .medium).monospacedDigit())
                 .foregroundColor(part.percent <= 20 ? Color(red: 1, green: 0.35, blue: 0.3)
                                                     : Color(red: 0.3, green: 0.86, blue: 0.45))
         }

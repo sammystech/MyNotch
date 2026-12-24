@@ -61,9 +61,9 @@ struct NotchRootView: View {
     @ObservedObject private var shelf = ShelfController.shared
     @ObservedObject private var theme = Theme.shared
     @ObservedObject private var prefs = Prefs.shared      // tabs switched on or off
-    @Namespace private var tabNS
 
     private static let shoulder: CGFloat = 12
+    private static let margin: CGFloat = 20       // content to the edge of the black
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -176,7 +176,7 @@ struct NotchRootView: View {
                 ForEach([WidgetKind.shelf, .calendar].filter(\.isOn)) { sideTab($0) }
             }
             .environment(\.colorScheme, chromeScheme)
-            .padding(.horizontal, 2)
+            .padding(.horizontal, -10)      // glyphs line up with the content's margin
             .frame(height: state.notchSize.height)
             // Always above the panel content, so nothing a widget draws (or
             // overflows) can ever sit over the tabs and eat their clicks.
@@ -196,21 +196,21 @@ struct NotchRootView: View {
                 .transition(.swap)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .clipped()
 
             footer
                 .environment(\.colorScheme, chromeScheme)
                 .zIndex(2)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Self.margin)
         .padding(.bottom, 6)
         // Panel already open: the volume/brightness pill floats over its
         // lower edge instead of springing out of the notch.
         .overlay(alignment: .bottom) {
             if state.hud == nil, let toast = state.toast {
                 ToastIslandContent(toast: toast, notchHeight: 0).row
-                    .padding(.horizontal, 14)
-                    .frame(width: 300, height: 50)
+                    .padding(.horizontal, 16)
+                    .frame(width: 316, height: 54)
                     .background(ThemedPill())
                     .shadow(color: .black.opacity(0.6), radius: 12, y: 4)
                     .padding(.bottom, 28)
@@ -243,12 +243,13 @@ struct NotchRootView: View {
                 let on = state.selected == .settings
                 Button { select(on ? .firstOn : .settings) } label: {
                     Image(systemName: "gearshape.fill")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(.ink.opacity(on ? 0.95 : 0.34))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(on ? .ink : .ink3)
                         .rotationEffect(.degrees(on ? 90 : 0))
-                        .frame(width: 26, height: 18)
+                        .frame(width: 28, height: 22)
                         .contentShape(Rectangle())
                 }
+                .padding(.leading, -7)
                 .buttonStyle(PressStyle())
                 .help("Settings")
                 .accessibilityLabel("Settings")
@@ -256,27 +257,19 @@ struct NotchRootView: View {
                 FocusBadge()
             }
         }
-        .frame(height: 16)
+        .frame(height: 18)
     }
 
-    // Icon button beside the notch. The active one sits on a glass pill that
-    // slides between tabs (it passes under the hardware notch on the way).
+    // Icon button beside the notch: white and filled when it's the open tab.
     private func sideTab(_ kind: WidgetKind) -> some View {
         let active = state.selected == kind
         return Button { select(kind) } label: {
-            ZStack {
-                if active {
-                    Capsule()
-                        .fill(Color.clear)
-                        .darkGlass(Capsule(), intensity: 0.95)
-                        .matchedGeometryEffect(id: "tabPill", in: tabNS)
-                }
-                Image(systemName: active ? kind.activeSymbol : kind.symbol)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.ink.opacity(active ? 1 : 0.42))
-            }
-            .frame(width: 36, height: 24)
-            .contentShape(Rectangle())
+            Image(systemName: active ? kind.activeSymbol : kind.symbol)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundColor(active ? .ink : .ink3)
+                .contentTransition(NotchMotion.reduced ? .opacity : .symbolEffect(.replace))
+                .frame(width: 38, height: 28)
+                .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle(scale: 0.88))
         .help(kind.title)
@@ -294,8 +287,8 @@ private struct Grabber: View {
 
     var body: some View {
         Capsule()
-            .fill(Color.ink.opacity(pressing ? 0.5 : 0.22))
-            .frame(width: pressing ? 42 : 34, height: 4)
+            .fill(pressing ? Color.ink2 : Color.track)
+            .frame(width: pressing ? 42 : 36, height: 5)
             .animation(NotchMotion.press, value: pressing)
             .frame(width: 90, height: 16)
             .contentShape(Rectangle())

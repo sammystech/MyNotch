@@ -174,13 +174,14 @@ struct LockScreenCard: View {
                     .modifier(CoverButton(playing: np.isPlaying) { controller.playPause() })
                 titles(np, centered: true)
             } else {
-                HStack(spacing: 12) {
+                HStack(spacing: 14) {
                     art
-                        .frame(width: 54, height: 54)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .frame(width: 60, height: 60)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .modifier(CoverButton(playing: np.isPlaying) { controller.playPause() })
                     titles(np, centered: false)
-                    Spacer(minLength: 0)
+                    EQBars(playing: np.isPlaying, tint: controller.accent, barCount: 5, maxHeight: 20, barWidth: 3)
+                        .opacity(np.isPlaying ? 1 : 0)
                 }
             }
             if let synced = lyrics.current(for: np) {
@@ -191,14 +192,12 @@ struct LockScreenCard: View {
             controls(np)
         }
         .padding(.horizontal, 20)
-        .padding(.top, big ? 22 : 16)
+        .padding(.top, big ? 22 : 18)
         .padding(.bottom, 14)
         .frame(width: big ? 340 : 380)
-        .background(background)
-        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous)
-            .strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.06)],
-                                         startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
+        // The island's black, so the card reads as the notch come down here.
+        .background(Color.black)
+        .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
         .shadow(color: .black.opacity(0.35), radius: 24, y: 10)
         .foregroundColor(.white)
         .animation(NotchMotion.spring(0.42, 0.86), value: np.isPlaying)
@@ -210,32 +209,18 @@ struct LockScreenCard: View {
             .contentShape(Rectangle())
     }
 
-    // The cover itself, blurred into the card — so the glass takes on the
-    // song's colours (dark enough that white text always reads).
-    private var background: some View {
-        ZStack {
-            Color.black
-            if let a = controller.artwork {
-                Image(nsImage: a).resizable().scaledToFill()
-                    .blur(radius: 40).saturation(1.5).opacity(0.85)
-            }
-            Color.black.opacity(0.38)
-            LinearGradient(colors: [.white.opacity(0.12), .clear], startPoint: .top, endPoint: .center)
-        }
-    }
-
     private func titles(_ np: NowPlaying, centered: Bool) -> some View {
         VStack(alignment: centered ? .center : .leading, spacing: 2) {
             Text(np.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
             Text(np.artist.isEmpty ? np.album : np.artist)
-                .font(.system(size: 13)).foregroundColor(.white.opacity(0.65)).lineLimit(1)
+                .font(.system(size: 13)).foregroundColor(.white.opacity(0.62)).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
     }
 
     private func controls(_ np: NowPlaying) -> some View {
         HStack(spacing: 46) {
-            glyph("backward.fill", 20, "Previous") { controller.previous() }
+            glyph("backward.fill", 21, "Previous") { controller.previous() }
             glyph(np.isPlaying ? "pause.fill" : "play.fill", 28, np.isPlaying ? "Pause" : "Play") { controller.playPause() }
             glyph("forward.fill", 20, "Next") { controller.next() }
         }
@@ -245,7 +230,7 @@ struct LockScreenCard: View {
     private func glyph(_ symbol: String, _ size: CGFloat, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: size, weight: .semibold))
+                .font(.system(size: size, weight: .medium))
                 .contentTransition(NotchMotion.reduced ? .opacity : .symbolEffect(.replace))
                 .frame(width: 44, height: 40)
                 .contentShape(Rectangle())
@@ -277,29 +262,27 @@ private struct LockProgress: View {
         TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
             let pos = np.position(at: ctx.date)
             let frac = np.duration > 0 ? min(1, pos / np.duration) : 0
-            VStack(spacing: 4) {
+            HStack(spacing: 10) {
+                Text(np.duration > 0 ? MusicPanel.mmss(pos) : "Live").frame(minWidth: 32, alignment: .leading)
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.22))
-                        Capsule().fill(Color.white.opacity(0.9)).frame(width: max(5, g.size.width * frac))
+                        Capsule().fill(Color.white.opacity(0.24))
+                        Capsule().fill(Color.white).frame(width: max(6, g.size.width * frac))
                     }
+                    .frame(height: 6)
+                    .frame(maxHeight: .infinity)
                 }
-                .frame(height: 5)
-                HStack {
-                    Text(mmss(pos))
-                    Spacer()
-                    Text(np.duration > 0 ? "-" + mmss(max(0, np.duration - pos)) : "LIVE")
+                if np.duration > 0 {
+                    Text("-" + MusicPanel.mmss(max(0, np.duration - pos))).frame(minWidth: 32, alignment: .trailing)
                 }
-                .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                .foregroundColor(.white.opacity(0.55))
             }
+            .font(.islandCaption.monospacedDigit())
+            .foregroundColor(.white.opacity(0.62))
+            .frame(height: 16)
             .accessibilityElement()
             .accessibilityLabel("Playback position")
-            .accessibilityValue(np.duration > 0 ? "\(mmss(pos)) of \(mmss(np.duration))" : "Live")
+            .accessibilityValue(np.duration > 0 ? "\(MusicPanel.mmss(pos)) of \(MusicPanel.mmss(np.duration))" : "Live")
         }
-    }
-    private func mmss(_ t: Double) -> String {
-        let s = max(0, Int(t)); return String(format: "%d:%02d", s / 60, s % 60)
     }
 }
 
