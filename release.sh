@@ -81,8 +81,14 @@ notary() {   # <notarytool command> [arguments…]
 notarize() {   # <file> <id file>
     local id status
     if [ ! -s "$2" ]; then
-        notary submit "$1" --no-wait --output-format json > "$2.json" || die "Upload to Apple failed: $1"
-        id=$(plutil -extract id raw -o - "$2.json") || die "Apple's answer had no submission id: $2.json"
+        # notarytool gives up on a laggy connection; our own uploader is patient.
+        if notary submit "$1" --no-wait --output-format json > "$2.json"; then
+            id=$(plutil -extract id raw -o - "$2.json") || die "Apple's answer had no submission id: $2.json"
+        else
+            echo "  upload timed out, trying again more patiently…"
+            id=$(ASC_KEY_PATH="$ASC_KEY_PATH" ASC_KEY_ID="$ASC_KEY_ID" ASC_ISSUER_ID="${ASC_ISSUER_ID:-}" \
+                 python3 tools/notary-upload.py "$1") || die "Upload to Apple failed: $1"
+        fi
         echo "$id" > "$2"
     fi
     id=$(cat "$2")
